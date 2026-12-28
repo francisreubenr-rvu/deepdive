@@ -1,0 +1,35 @@
+"""Explicit isolated synthetic provider/truth fixtures. Never packaged."""
+import os,sys,json
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[1]).resolve()));sys.argv=sys.argv[:1]+sys.argv[2:]
+import deepdive_engine as d
+import workbench as w
+from datetime import date
+today=date.today().isoformat()
+calls=[]
+def report(brief):
+ # This fixture describes an invented Example Research entity and public example domain, not actual research.
+ e={'id':'E001','url':'https://example.com/','kind':'official_company','retrieved_on':today,'observation':'Synthetic evidence for Example Research.','access':'observed'}
+ t={'name':'Example Research','official_domain':'https://example.com','overview':'Synthetic evidence for Example Research. No real company data.','evidence_ids':['E001'],'facts':{k:{'state':'unknown','value':None,'reason':'Not in synthetic fixture','evidence_ids':[]} for k in w.base.FIELDS},'positioning_terms':[],'commercial_observations':[]}
+ return {'schema_version':'1.0','status':'partial','scope':{'company':'Example Research','domain':'https://example.com','geo':'Unspecified','buyer':'Unknown','offer':'Synthetic test','scope_status':'inferred','as_of':today,'window_days':90},'evidence':[e],'target':t,'peers':[],'keywords':[],'signature_concepts':[],'tofu_themes':[],'gaps':['Synthetic fixture; no real peers or observations.'],'timing':{'agent_minutes':None,'supervisor_minutes':None,'corrections':[]},'lead_magnet_pipeline':{'status':'deferred','handoff':{'company':'Example Research','buyer':'Unknown','geo':'Unspecified','peers':[]}}}
+def response(value):return {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}],'usage':{'input_tokens':11,'output_tokens':22,'total_tokens':33}}
+def api(h,p,body=None,secret=None,timeout=45):
+ calls.append((h,p));assert h in ('api.x.ai','api.tavily.com')
+ if h=='api.x.ai':
+  t=body['input'][-1]['content']
+  assert body['store'] is False and not body.get('tools')
+  if t.startswith('Plan searches'):
+   return response({'queries':['Example Research official facts'],'model_order':['paid-model','first-free','second-free']})
+  assert 'CUSTOM EMPHASIS' in t
+  assert 'SOURCE PACKET' in t
+  return response(report(t))
+ assert body['search_depth']=='basic' and body['include_answer'] is False
+ return {'results':[{'url':'https://example.com/','title':'Synthetic source','content':'Synthetic evidence for Example Research.'}]}
+d.http_json=api;d.catalog=lambda:['first-free','second-free'];d.binary=lambda:'/fixture/opencode';d.monitoring.fetch_public_text=lambda u:'Synthetic evidence for Example Research.'
+def worker(model,prompt,cancel,hook):
+ assert 'CUSTOM EMPHASIS' in prompt
+ if 'FORCE SHARED LIMIT' in prompt:raise d.GlobalCapacity('synthetic shared quota')
+ if 'FORCE MODEL FAILURE' in prompt or model=='first-free':raise d.Capacity('synthetic model limit')
+ return json.dumps(report(prompt))
+d.open_worker=worker
+w.run_server()

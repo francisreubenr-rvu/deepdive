@@ -1,0 +1,36 @@
+# Generated packages and runtime downloads
+/build/
+*.app/
+*.dmg
+*.pkg
+*.zip
+
+# Local data and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+runs/
+**/runs/
+source-receipts.json
+job.json
+dossier.json
+dossier.md
+
+# Local development artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
+*.log
+node_modules/
+.venv/
+.pytest_cache/
+qa/*
+!qa/ui.mjs

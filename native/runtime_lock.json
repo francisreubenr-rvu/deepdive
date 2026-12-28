@@ -1,0 +1,8 @@
+{
+  "source": "https://github.com/astral-sh/python-build-standalone/releases/tag/20261215",
+  "implementation":"CPython","version":"3.12.16","release":"20261215",
+  "architectures":{
+    "arm64":{"target":"aarch64-apple-darwin","size":48432148,"sha256":"048c169011966390a1532ff083434b22a8e2fbbf8d70d8a315f4ed1b65152ba2"},
+    "x86_64":{"target":"x86_64-apple-darwin","size":48080162,"sha256":"beacaf10cf261413ce75dfd844c1af9569d76c3883b5393df549eb077dfb63e4"}
+  }
+}
