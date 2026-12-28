@@ -172,6 +172,10 @@ class CompanyFacts(unittest.TestCase):
         self.withheld('linkedin', 'https://www.linkedin.com/company/acme')
         self.kept('linkedin', 'https://www.linkedin.com/company/acme', pages=packet('Acme. linkedin.com/company/acme'))
 
+    def test_organizations_and_teams_count_as_reach(self):
+        text = 'Acme now supports more than 15,000 organizations.'
+        self.kept('users_reach', 'more than 15,000 organizations', text, pages=packet(text))
+
     def test_a_website_is_proved_by_any_opened_page_of_that_site(self):
         news = {'id': 'E2', 'url': 'https://news.example/acme', 'title': 'Acme', 'text': RICH, 'access': 'observed'}
         site = {'state': 'verified', 'value': 'https://acme.com', 'period': None, 'evidence_ids': ['E2']}

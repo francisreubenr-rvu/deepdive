@@ -9,19 +9,25 @@ import re
 from urllib.parse import urlsplit
 
 _META = {
-    "competitor": ("Competitor breakdown", "Use the original competitor-breakdown skill and dossier contract."),
+    "competitor": (
+        "Competitor breakdown",
+        "Profile a company and up to five competitors, with a source for each fact.",
+    ),
     "verification": (
         "Independent verification",
-        "Recheck selected claims against primary evidence; keep the original report intact.",
+        "Check chosen claims from a report again, against other sources. The report itself does not change.",
     ),
     "lead_magnets": (
         "Lead magnet collection",
-        "Inspect up to five public resources and distinguish observations from original opportunities.",
+        "Look at up to five free resources that a company offers, and list ideas it has not used.",
     ),
-    "market_sizing": ("Market sizing", "Bound TAM, SAM and SOM with explicit scope, inputs, units and assumptions."),
+    "market_sizing": (
+        "Market sizing",
+        "Estimate the total, reachable and winnable market as ranges, with every input shown.",
+    ),
     "technical": (
         "Technical research",
-        "Trace architecture to primary documentation, examine tradeoffs and design reproducible tests.",
+        "Explain how a product or technology works from its own documentation, with trade-offs and tests to run.",
     ),
 }
 _SECTIONS = {

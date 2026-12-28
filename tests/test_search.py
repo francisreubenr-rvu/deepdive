@@ -205,6 +205,10 @@ class Passages(unittest.TestCase):
 
 
 class Prompts(unittest.TestCase):
+    def test_every_writer_is_told_who_the_reader_is(self):
+        for kind in ('competitor', 'technical'):
+            self.assertIn(d.sections.READER, d.sections.preamble('x', kind, {'company': 'Acme'}))
+
     """A writer with no tools is not told to use any."""
 
     ORDERS = re.compile(

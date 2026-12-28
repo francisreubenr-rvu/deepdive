@@ -91,7 +91,7 @@ def dependencies():
         {
             'name': p['label'] + ' key',
             'available': providers.has_key(pid),
-            'guide': 'Optional. Any one AI provider key is enough. Paste it in native Settings and set limits with the provider.',
+            'guide': 'Optional. Any one AI provider key is enough. Paste it in Settings and set limits with the provider.',
             'url': p['key_url'],
         }
         for pid, p in providers.PROVIDERS.items()
@@ -108,7 +108,7 @@ def dependencies():
         {
             'name': 'Tavily key',
             'available': bool(dd.key('TAVILY_API_KEY')),
-            'guide': 'Optional. Used for web search when present. Paste it in native Settings.',
+            'guide': 'Optional. Used for web search when present. Paste it in Settings.',
             'url': 'https://app.tavily.com/',
         },
     ]
@@ -300,7 +300,8 @@ def deepdive_worker(id):
                 stage='Research stopped',
                 detail=str(exc)[:500]
                 if isinstance(exc, dd.EngineError)
-                else 'Research validation or local engine error: ' + type(exc).__name__,
+                else 'The report could not be processed, so the run was stopped. Start it again.',
+                fault=None if isinstance(exc, dd.EngineError) else type(exc).__name__,
             )
     finally:
         with LOCK:
@@ -800,7 +801,8 @@ class Handler(base.Handler):
         except (ValueError, OSError) as exc:
             return self.reply(400, {'error': str(exc)[:500]})
         except Exception as exc:
-            return self.reply(500, {'error': 'Local storage unavailable: ' + type(exc).__name__})
+            print('Request failed: ' + type(exc).__name__, file=sys.stderr, flush=True)
+            return self.reply(500, {'error': 'DeepDive could not read its saved data. Quit it and open it again.'})
 
     def do_POST(self):
         if not self.host_ok() or self.headers.get('Origin') not in {
@@ -1001,7 +1003,10 @@ class Handler(base.Handler):
         except (ValueError, AttributeError, TypeError, OSError) as exc:
             return self.reply(400, {'error': str(exc)[:600]})
         except Exception as exc:
-            return self.reply(500, {'error': 'Local operation failed: ' + type(exc).__name__})
+            print('Request failed: ' + type(exc).__name__, file=sys.stderr, flush=True)
+            return self.reply(
+                500, {'error': 'DeepDive could not finish that. Try again, or quit it and open it again.'}
+            )
 
 
 def run_server():

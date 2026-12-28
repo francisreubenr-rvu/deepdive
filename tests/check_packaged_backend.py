@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix='deepdive-package-test-') as root:
         assert b'DeepDive' in get('/')
         assert json.loads(get('/api/runner/preflight'))['status'] == 'keys_required'
         assert not (backend / 'runs').exists()
-        assert b'Your providers, in your order' in get('/')
+        assert b'id="run-panel"' in get('/')
         print('PASS signed backend: independent storage, blank keys, no previous reports, DeepDive engine only.')
     finally:
         p.terminate()

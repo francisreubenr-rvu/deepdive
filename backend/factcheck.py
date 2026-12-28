@@ -25,8 +25,9 @@ SUBJECT = {
     "headcount": r"employ\w*|people|persons?|staff|team|headcount|workforce|workers?|fte|colleagues?",
     "established": r"found(?:ed|ing|er|ers)|establish\w*|incorporat\w*|since|start(?:ed|ing)?|launch\w*|began|begun|creat\w*|form(?:ed|ation)|est|born|inception|opened",
     "founder_bio": r"(?:co-?)?found\w*|ceo|chief|start(?:ed|ing)?|creat\w*|led",
-    "users_reach": r"users?|customers?|clients?|members?|subscribers?|patients?|downloads?|visitors?|installs?|installations?|accounts?|merchants?|brands?|businesses|companies|people|learners?|students?|developers?|lives|reach\w*|serv\w*",
+    "users_reach": r"users?|customers?|clients?|members?|subscribers?|patients?|downloads?|visitors?|installs?|installations?|accounts?|merchants?|brands?|businesses|companies|people|learners?|students?|developers?|lives|organi[sz]ations?|teams|reach\w*|serv\w*",
 }
+ABOUT = {"users_reach": "users or customers", "founder_bio": "a founder", "established": "when it was founded"}
 # Words that add no claim of their own.
 GENERIC = set(
     """a an the of in on at by for from to and or with as is was were are be been has have had it its
@@ -337,7 +338,7 @@ def check_quote(quote, pages, subject=None):
     if CHALLENGED.search(hit[2]):
         return "the page denies, disputes or only anticipates it.", None
     if subject and not re.search(r"(?<!\w)(?:" + SUBJECT[subject] + r")(?!\w)", hit[1]):
-        return "the quotation does not describe " + subject.replace("_", " ") + ".", None
+        return "the quotation does not describe " + ABOUT.get(subject, subject) + ".", None
     return None, hit
 
 
