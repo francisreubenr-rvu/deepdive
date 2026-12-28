@@ -158,12 +158,13 @@ def open_worker(model,prompt,cancel,process_hook=lambda p:None):
                         try:os.killpg(p.pid,signal.SIGKILL)
                         except ProcessLookupError:pass
 
-def public_url(raw):
-    # Search results may be tracking links; preserve exact safe HTTPS URL without credentials.
-    try:
-        if not isinstance(raw,str) or len(raw)>2000:return None
-        return monitoring._url(raw)
-    except Exception:return None
+OPEN_LIMIT=24
+def read_page(url):
+    """One page's text and, when there is none, the reason a person can act on."""
+    try:body=' '.join(monitoring.fetch_public_text(url).split())[:10500]
+    except monitoring.MonitorError as exc:return '',str(exc)
+    except Exception:return '','The page could not be read: the connection failed or its contents were malformed.'
+    return body,'' if body else 'The page has no readable text without running its scripts.'
 def query_ok(q):
     return isinstance(q,str) and 3<=len(q)<=170 and not re.search(r'(?i)(?:https?://|\b[^\s@]+@[^\s@]+\.[a-z]{2,}|\b(?:sk[-_]|tvly[-_]|xai[-_]|bearer\s+|api[_-]?key\s*[:=])|[A-Za-z0-9_=-]{40,}|[\x00-\x1f])',q)
 def safe_scope(v):
@@ -232,7 +233,7 @@ class Run:
         return qs
     def search(self,queries):
         self.receipt(stage='Collecting public evidence')
-        results={}
+        results={};unread=[]
         for q in queries:
             self.check()
             if self.searches>=self.j['search_cap']:break
@@ -241,23 +242,27 @@ class Run:
             except (Capacity,GlobalCapacity,EngineError):break
             for x in r.get('results',[]):
                 if not isinstance(x,dict):continue
-                u=public_url(x.get('url'))
-                if u and u not in results and len(results)<36:
+                try:u=monitoring.page_url(x.get('url'))
+                except ValueError as exc:
+                    # Record the site only: a refused address may contain someone's private key.
+                    host=re.match(r'https?://([\w.-]{1,250})',str(x.get('url')));row={'url':host[1] if host else 'Unusable link','reason':str(exc)}
+                    if row not in unread:unread.append(row)
+                    continue
+                if u not in results and len(results)<36:
                     title=str(x.get('title',''))[:250];snippet=str(x.get('content',''))[:2500]
                     if snippet:results[u]={'url':u,'title':title,'snippet':snippet}
         if not results:raise EngineError('No public Tavily results. Check key, allowance and subject.')
         # Direct original captures, with existing DeepDive SSRF and robots safeguards. Search snippets stay metadata.
         for i,(url,x) in enumerate(results.items()):
-            self.check();self.receipt(stage='Opening original sources',detail=f'Inspecting source {i+1}/{min(len(results),24)}')
-            body=''
-            if i<24:
-                try:body=' '.join(monitoring.fetch_public_text(url).split())[:10500]
-                except Exception:pass
+            self.check();self.receipt(stage='Opening original sources',detail=f'Inspecting source {i+1}/{min(len(results),OPEN_LIMIT)}')
+            body,why=read_page(url) if i<OPEN_LIMIT else ('',f'Not opened: a run opens the first {OPEN_LIMIT} results.')
             sid='E'+str(i+1).zfill(3)
+            if why:unread.append({'id':sid,'url':url,'reason':why})
             self.sources[sid]={**x,'id':sid,'access':'observed' if body else 'metadata','text':body or x['snippet'],'retrieved_on':self.j['as_of']}
         # Exact receipt persisted; no keys or prompt-injected code executed.
-        (self.folder/'source-receipts.json').write_text(json.dumps(list(self.sources.values()),ensure_ascii=False))
-        self.receipt(detail=f'{sum(x["access"]=="observed" for x in self.sources.values())} original pages captured; {len(self.sources)} public leads')
+        reasons={r.get('id'):r['reason'] for r in unread}
+        (self.folder/'source-receipts.json').write_text(json.dumps([{**x,**({'unread':reasons[x['id']]} if x['id'] in reasons else {})} for x in self.sources.values()],ensure_ascii=False))
+        self.receipt(unread_pages=unread[:60],detail=f'{sum(x["access"]=="observed" for x in self.sources.values())} original pages captured; {len(self.sources)} public leads')
     def synth(self,prompt,validate):
         global GLOBAL_DEADLINE
         self.receipt(stage='Synthesizing report')

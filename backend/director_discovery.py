@@ -150,25 +150,23 @@ class _Anchors(HTMLParser):
     """Read only ordinary visible anchor labels, never URLs in scripts/forms or hidden nodes."""
     hidden_tags={"head","script","style","noscript","template","svg","iframe","canvas","form","textarea","select","button"}
     def __init__(self):
-        super().__init__(convert_charrefs=True);self.hide=[];self.current=None;self.items=[]; self.base=None;self.nofollow=False
+        super().__init__(convert_charrefs=True);self.tags=net.OpenTags();self.current=None;self.items=[]; self.base=None;self.nofollow=False
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
         if tag=="base" and self.base is None:self.base=a.get("href")
         if tag=="meta" and (a.get("name") or "").casefold() in {"robots",net.BOT.casefold(),"googlebot","bingbot"}:
             if set(re.findall(r"[a-z]+",(a.get("content") or "").lower()))&{"nofollow","none"}:self.nofollow=True
-        hidden=tag in self.hidden_tags or "hidden" in a or "data-nosnippet" in a or (a.get("aria-hidden") or "").lower()=="true" or re.search(r"(?:display:none|visibility:hidden)",re.sub(r"\s+","",(a.get("style") or "").lower()))
-        if tag not in net._Visible.void and (self.hide or hidden):self.hide.append(tag)
-        if self.hide:return
+        self.tags.open(tag,tag in self.hidden_tags or "data-nosnippet" in a or net.hides(a))
+        if self.tags.hiding:return
         if tag=="a":
             self.current=None
             if len(self.items)<400 and "download" not in a and not set((a.get("rel") or "").lower().split())&{"nofollow","ugc","sponsored"}:
                 self.current=[a.get("href"),[], (a.get("aria-label") or "")[:180]]
     def handle_data(self,s):
-        if self.current is not None and not self.hide and len(self.current[1])<12:self.current[1].append(s[:180])
+        if self.current is not None and not self.tags.hiding and len(self.current[1])<12:self.current[1].append(s[:180])
     def handle_endtag(self,tag):
-        if self.hide:
-            if self.hide[-1]==tag:self.hide.pop()
-            return
+        hidden=self.tags.hiding;self.tags.close(tag)
+        if hidden:return
         if tag=="a" and self.current is not None:
             href,parts,alt=self.current
             if isinstance(href,str) and len(href)<=1200:self.items.append((href,retrieval._human(" ".join(parts) or alt,140)))
