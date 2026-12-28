@@ -157,6 +157,8 @@ def api(h, p, body=None, secret=None, timeout=45):
                     'model_order': ['paid-model', 'first-free', 'second-free'],
                 }
             )
+        if t.startswith('Plan the second'):
+            return response({'peers': ['Alpha Labs'], 'missing': [], 'queries': ['Alpha Labs revenue']})
         assert 'CUSTOM EMPHASIS' in t
         assert 'SOURCE PACKET' in t
         return response(report(t))

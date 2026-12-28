@@ -25,3 +25,21 @@ Do this only where public pages show the posts without a sign-in. Skipping it do
 Record actual run start/finish, agent elapsed minutes, human verification minutes (or null), number of verified facts, unavailable sources, material corrections, and version. Narrow broad search to high-value sources; stop after requested scope is covered or access/knowledge constraints make more research low-yield. Do not artificially wait. Report uncovered fields and exact next evidence needed. When the supervisor corrects a field, replace the specific evidence row, rerun the dependent keywords/ideas, validate again, and record change. Never silently change unrelated results.
 
 Never collect the five lead magnets under this skill; return only the target + scoped competitors and their official domains/source IDs plus buyer pain hypotheses for a separately initiated Pipeline A.
+
+## Interviews
+
+For interviews, actually inspect relevant answer windows, not only snippets, introductions or sponsor copy. Search for the speaker’s scoped terms, e.g. a replica/leased environment, a narrowly defined vertical, typical deal economics, company-wide pace, and named vs unnamed customers. Inspect before/after the number to resolve speaker, entity, metric, scope, term and whether a host’s suggestion was actually affirmed. Transcribe a clearly spoken “twelve and a half to fifteen million per month” as a qualified 12.5–15 million/month range **only when the observed context supports its currency, unit and product**. Keep estimates, targets, examples and open-ended thresholds attributed as such. For each numerical statement provide `locator` (timestamp/range, named table, figure, section or page) and a short exact-unit public receipt. If the source is restricted or only metadata, abstain from the content claim. Do not introduce values from a different report or a known pilot.
+
+## Files to produce
+
+Produce two files with common evidence IDs: **dossier.md** for humans and **dossier.json** for reproducible validation/handoff. The JSON is a minimal evidence ledger, not the whole research narrative. Markdown leads with buyer and offer, the target and peer comparison, patterns and actionable recommendations, gaps, then sources; link the direct URLs near claims.
+
+### Human report order
+
+1. Scope, source cut-off, ICP/geography (confirmed or inferred), status COMPLETE / PARTIAL.
+2. Target company and plain-English offering example.
+3. Five-peer relevance table and fields: site, LinkedIn, founder/mini-bio, founding/incorporation, headcount, users/reach, revenue, funding. Show value + date/period + confirmed/estimated/unknown. Do not conflate company and group.
+4. Per-peer positioning terms, social audit sample and observed signature video table. Distinguish actual videos vs proposed concepts.
+5. Five target keywords with buyer tie and funnel tags; 10–12 titled signature video concepts (2–3 lines each; no scripts); 5 TOFU campaign themes with a repeatable format and source-led rationale, explicitly note gaps/hypotheses.
+6. Conclusions, coverage limitations, supervisor decisions, actual timing and corrections.
+7. **Pipeline A handoff only**: company, buyer/geography, selected peers, official domains and evidence identifiers. State “deferred — not run.”

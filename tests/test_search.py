@@ -1,0 +1,214 @@
+"""Two rounds of searching, what the writer is given to read, and what it is told it can do."""
+
+import json, pathlib, re, sys, tempfile, unittest
+from unittest.mock import patch
+
+BASE = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE / 'backend'))
+import deepdive_engine as d
+import factcheck
+import passages
+import pipelines
+import server
+
+WEATHER = ' '.join(f'Paragraph {i} describes the weather in town at some length.' for i in range(900))
+PLAN = [f'Acme topic {i}' for i in range(8)]
+AGAIN = '{"peers": ["Bolt Robotics", "Imaginary Rival"], "missing": ["revenue"], "queries": ["Bolt Robotics revenue"]}'
+
+
+class Research:
+    """One run with a scripted planner, search provider and web."""
+
+    def __init__(self, again=AGAIN, plan=None, page=lambda url: 'Acme competes with Bolt Robotics.', fail=(), **job):
+        self.asked, self.opened, self.grok = [], [], []
+        self.seen = {}
+        j = {
+            'company': 'Acme',
+            'website': 'acme.com',
+            'market': '',
+            'kind': 'competitor',
+            'grok_model': 'grok-4.7',
+            'grok_cap': 4,
+            'free_cap': 4,
+            'search_cap': 8,
+            'allow_fallback': True,
+            'research_brief': '',
+            'as_of': '2026-12-28',
+            **job,
+        }
+
+        def stream(host, path, body, secret, seconds, cancel):
+            prompt = body['input'][1]['content']
+            self.grok.append(prompt)
+            text = again if len(self.grok) > 1 else json.dumps({'queries': plan or PLAN})
+            if isinstance(text, Exception):
+                raise text
+            message = {'type': 'message', 'content': [{'type': 'output_text', 'text': text}]}
+            return {'status': 'completed', 'output': [message]}
+
+        def search(host, path, body=None, *a, **k):
+            q = body['query']
+            self.asked.append(q)
+            if len(self.asked) in fail:
+                raise d.Capacity('limit')
+            name = q.lower().replace(' ', '-')
+            return {
+                'results': [{'url': f'https://{name}.com/{i}', 'title': q, 'content': 'Lead ' + q} for i in range(5)]
+            }
+
+        def fetch(url):
+            self.opened.append(url)
+            return page(url)
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(d, 'binary', lambda: None),
+            patch.object(d, 'http_stream', stream),
+            patch.object(d, 'http_json', search),
+            patch.object(d.monitoring, 'fetch_public_text', fetch),
+        ):
+            self.run = d.Run(j, lambda **kw: self.seen.update(kw), lambda: False, None, pathlib.Path(folder))
+            self.error = None
+            try:
+                self.run.collect(self.run.plan())
+            except d.EngineError as exc:
+                self.error = exc
+
+
+class TwoRounds(unittest.TestCase):
+    def test_competitors_found_in_the_first_round_are_searched_in_the_second(self):
+        r = Research()
+        self.assertIsNone(r.error)
+        self.assertEqual(r.asked[:5], PLAN[:4] + ['Bolt Robotics revenue'])
+        self.assertIn('competes with Bolt Robotics', r.grok[1])
+        self.assertEqual(r.run.peers, ['Bolt Robotics'], 'a name that is on no page is not carried forward')
+
+    def test_the_approved_limits_hold(self):
+        r = Research(again=json.dumps({'peers': [], 'queries': [f'Bolt fact {i}' for i in range(30)]}))
+        self.assertEqual((len(r.asked), r.run.searches, r.run.grok_calls), (8, 8, 2))
+        self.assertEqual(len(r.opened), d.OPEN_LIMIT)
+
+    def test_new_results_are_opened_before_leftovers(self):
+        r = Research()
+        self.assertTrue(all('acme-topic' in u for u in r.opened[:12]))
+        self.assertEqual(sum('bolt-robotics' in u for u in r.opened[12:17]), 5)
+
+    def test_grok_keeps_its_calls_for_the_report(self):
+        for job, calls in (
+            ({'grok_cap': 3}, 1),
+            ({'grok_cap': 3, 'allow_fallback': False}, 2),
+            ({'grok_cap': 1, 'allow_fallback': False}, 1),
+        ):
+            r = Research(**job)
+            self.assertEqual((r.run.grok_calls, len(r.asked)), (calls, 8), job)
+
+    def test_a_small_search_allowance_is_spent_in_one_round(self):
+        r = Research(search_cap=3)
+        self.assertEqual((r.asked, r.run.grok_calls), (PLAN[:3], 1))
+
+    def test_the_first_plan_is_used_when_the_second_look_fails(self):
+        for again in ('not json', '{"queries": "x"}', '{"queries": ["https://acme.com/x"]}', d.EngineError('down')):
+            r = Research(again=again)
+            self.assertEqual((r.error, r.asked), (None, PLAN), again)
+
+    def test_no_second_look_after_the_search_provider_stops(self):
+        r = Research(fail=(2,))
+        self.assertEqual((len(r.asked), r.run.grok_calls, r.error), (2, 1, None))
+        self.assertIsInstance(Research(fail=(1,)).error, d.EngineError)
+
+    def test_stopping_ends_the_second_look(self):
+        self.assertIsInstance(Research(again=d.Stopped('Stopped.')).error, d.Stopped)
+
+    def test_pages_that_were_never_opened_are_disclosed(self):
+        r = Research(again=json.dumps({'queries': [f'Bolt fact {i}' for i in range(4)]}))
+        unread = [x for x in r.seen['unread_pages'] if 'Not opened' in x['reason']]
+        self.assertEqual(len(unread), d.RESULT_LIMIT - d.OPEN_LIMIT)
+        self.assertNotIn('unopened', {x['access'] for x in r.run.sources.values()})
+
+
+class Passages(unittest.TestCase):
+    PAGE = 'Acme makes robots. ' + WEATHER[:30000] + ' Acme reported revenue of $12 million in 2025. ' + WEATHER[:9000]
+
+    def test_a_fact_deep_in_a_long_page_reaches_the_writer(self):
+        r = Research(page=lambda url: self.PAGE)
+        packet = r.run.packet()
+        opened = [y for y in packet if y['access'] == 'observed']
+        self.assertEqual(len(opened), d.OPEN_LIMIT)
+        for y in opened:
+            self.assertIn('Acme makes robots.', y['text'])
+            self.assertIn('revenue of $12 million in 2025', y['text'])
+
+    def test_the_packet_stays_inside_its_size(self):
+        for page in (self.PAGE, '“Größe” \\ " ' * 9000, '東京のロボット会社。' * 9000):
+            packet = Research(page=lambda url: page).run.packet()
+            self.assertLessEqual(len(json.dumps(packet, ensure_ascii=False).encode()), d.PACKET_BYTES)
+            self.assertEqual(sum(y['access'] == 'observed' for y in packet), d.OPEN_LIMIT)
+
+    def test_a_short_page_is_kept_whole(self):
+        self.assertEqual(passages.select('Acme makes robots.', 500, []), 'Acme makes robots.')
+
+    def test_passages_are_copied_and_the_cuts_are_marked(self):
+        page = ' '.join(self.PAGE.split())
+        out = passages.select(page, 3000, passages.SUBJECTS['competitor'])
+        self.assertLessEqual(len(out.encode()), 3000)
+        parts = [x for x in out.split('[...]') if x.strip()]
+        self.assertGreater(len(parts), 1)
+        for x in parts:
+            self.assertIn(x.strip(), page)
+
+    def test_every_subject_gets_a_turn(self):
+        prices = ' '.join(f'Revenue in region {i} was ${i} million.' for i in range(400))
+        page = WEATHER[:3000] + ' ' + prices + ' The company was founded in 2014. ' + WEATHER[:3000]
+        self.assertIn('founded in 2014', passages.select(page, 3000, passages.SUBJECTS['competitor']))
+
+    def test_the_persons_own_question_is_looked_for(self):
+        page = self.PAGE + ' Its warehouse gripper handles glass. ' + WEATHER[:3000]
+        topics = [passages.focus('How does the gripper compare?')]
+        self.assertIn('warehouse gripper', passages.select(page, 3000, topics))
+        self.assertIsNone(passages.focus('', None, 'the and of'))
+
+    def test_a_quotation_is_checked_against_the_whole_page(self):
+        r = Research(page=lambda url: self.PAGE, search_cap=1)
+        seen = {}
+        with patch.object(r.run, 'grok', lambda *a: '{}'):
+            r.run.models = []
+            r.run.synth('TASK', lambda doc, packet: seen.update(packet) or doc)
+        page = seen['E001']
+        self.assertTrue(factcheck.locate('Paragraph 200 describes the weather in town at some length.', page))
+        self.assertIsNone(factcheck.locate('at some length. [...] Acme reported revenue of $12 million', page))
+
+
+class Prompts(unittest.TestCase):
+    """A writer with no tools is not told to use any."""
+
+    ORDERS = re.compile(
+        r'(?i)\b(?:use live web|search (?:for|by|official|the)|open (?:the|original|a page)|re-open|browse|delegat\w+|'
+        r'sub-?agents?|python3|run the|write dossier|result directory|inspect (?:the|relevant|each|before)|'
+        r'actually open|download(?:ed)? )'
+    )
+    JOB = {'company': 'Acme', 'website': 'acme.com', 'market': '', 'as_of': '2026-12-28'}
+    CLAIMS = {'claims': [{'id': 'c1', 'entity': 'Acme', 'statement': '$12 million', 'field': 'revenue'}]}
+
+    def prompts(self):
+        yield 'competitor', server.prompt(self.JOB)
+        for kind in ('verification', 'lead_magnets', 'market_sizing', 'technical'):
+            yield kind, pipelines.build_prompt(kind, self.JOB, self.CLAIMS, packet=True)
+
+    def test_no_prompt_asks_for_a_tool(self):
+        for kind, prompt in self.prompts():
+            with self.subTest(kind):
+                self.assertEqual(self.ORDERS.findall(prompt), [])
+                self.assertIn('no web access and no tools', prompt)
+
+    def test_the_contract_is_still_complete(self):
+        prompt = server.prompt(self.JOB)
+        for name in ('commercial_observations', 'signature_concepts', 'lead_magnet_pipeline', 'quote', 'coverage_note'):
+            self.assertIn(name, prompt)
+        self.assertLess(len(prompt), 20000)
+
+    def test_an_exported_playbook_still_tells_its_agent_to_look(self):
+        self.assertIn('sources that you actually open', pipelines.build_prompt('technical', self.JOB))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

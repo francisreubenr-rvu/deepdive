@@ -1,6 +1,6 @@
 # DeepDive
 
-A native macOS public-research workbench derived from Fieldwork. Grok plans and ranks research workers, Tavily retrieves public-source leads, and an isolated OpenCode process accepts only models whose live catalog prices are zero. Every fact in a report has to quote a page the run opened; code compares the quotation with that page and withholds the fact if it does not match. This compares text, so it shows where a fact comes from, not that the source is right. Explicitly authorized Grok fallback is available when free workers cannot finish. The research brief chatbox allows focused instructions, and dossiers preserve factual findings separately from hypothetical Guesstimate scenarios.
+A native macOS public-research workbench derived from Fieldwork. Grok plans the searches in two rounds, the second one aimed at the competitors and gaps that the first pages show. Tavily retrieves public-source leads, and an isolated OpenCode process accepts only models whose live catalog prices are zero. Every fact in a report has to quote a page the run opened; code compares the quotation with that page and withholds the fact if it does not match. This compares text, so it shows where a fact comes from, not that the source is right. Explicitly authorized Grok fallback is available when free workers cannot finish. The research brief chatbox allows focused instructions, and dossiers preserve factual findings separately from hypothetical Guesstimate scenarios.
 
 ## Getting started
 
@@ -42,7 +42,7 @@ python3 -m unittest discover -s tests
 python3 backend/skill/scripts/validate_dossier.py --self-test
 ```
 
-They need no keys, no network and no Mac, and spend no credits: sources, providers and Apple's tools are stand-ins. `test_deepdive.py` runs the real local server from request to report; the others cover the fact check, the page reader, Grok calls and repairs, and the build scripts. Building, signing and notarizing still have to be checked on a Mac.
+They need no keys, no network and no Mac, and spend no credits: sources, providers and Apple's tools are stand-ins. `test_deepdive.py` runs the real local server from request to report; the others cover the fact check, the page reader, the two search rounds, Grok calls and repairs, exports and the tools around a report, and the build scripts. `node tests/ui.mjs` checks the claim-check form. Building, signing and notarizing still have to be checked on a Mac.
 
 The previous browser walkthrough was run against the local synthetic fixture server. Its test source is in `qa/ui.mjs`. Install Playwright in this checkout (and Chromium via `npx playwright install chromium`), start the fixture server in an isolated local directory using synthetic keys, and set `DD_ORIGIN` to its printed loopback address before invoking `node qa/ui.mjs`. Full external Grok/Tavily success has not been validated with a recipient's own keys.
 

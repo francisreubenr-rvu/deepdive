@@ -241,7 +241,7 @@ async function evidencePage(serial) {
   const fallback = check('Allow Grok synthesis if no free OpenCode worker can finish.');
   fallback[1].checked = true;
   const consent = check(
-    'Approve up to 4 Grok calls (planning only unless Grok synthesis is allowed above), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
+    'Approve up to 4 Grok calls (one or two for planning, the rest only if Grok synthesis is allowed above), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
   );
   const verify = button(
     'Verify selected claims',

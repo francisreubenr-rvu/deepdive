@@ -280,20 +280,20 @@ class ReasonsForUnreadPages(unittest.TestCase):
             patch.object(m, '_read', site.read),
         ):
             run = d.Run(
-                {'as_of': '2026-12-28', 'search_cap': 1},
+                {'as_of': '2026-12-28', 'search_cap': 1, 'grok_cap': 1, 'allow_fallback': False},
                 lambda **kw: seen.update(kw),
                 lambda: False,
                 None,
                 pathlib.Path(folder),
             )
-            run.search(['acme'])
+            run.collect(['acme'])
             receipts = (pathlib.Path(folder) / 'source-receipts.json').read_text()
         why = {r['url'].removeprefix('https://acme.com'): r['reason'] for r in seen['unread_pages']}
         self.assertIn('robots policy', why['/blocked'])
         self.assertIn('without running its scripts', why['/app'])
         self.assertIn('HTTP 404', why['/gone'])
         self.assertIn('private key', why['acme.com'])
-        self.assertIn('first 24 results', why['/p23'])
+        self.assertIn('at most 24 pages', why['/p23'])
         self.assertNotIn('/', why)
         self.assertNotIn('hunter2', receipts + str(seen))
         self.assertIn('robots policy', receipts)

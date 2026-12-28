@@ -239,9 +239,8 @@ def deepdive_worker(id):
             state='running', stage='Preparing research', detail='Checking live free model catalog and Grok allowance.'
         )
         run = dd.Run(j, update, cancelled, process, folder, (ctx or {}).get('claims', []))
-        queries = run.plan()
-        run.search(queries)
-        prompt = base.prompt(j) if kind == 'competitor' else build_prompt(kind, j, ctx)
+        run.collect(run.plan())
+        prompt = base.prompt(j) if kind == 'competitor' else build_prompt(kind, j, ctx, packet=True)
         d, validation, markdown = run.synth(prompt, validate)
         if cancelled():
             return
