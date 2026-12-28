@@ -94,6 +94,10 @@ class Integration(Server):
   r=self.api('/api/runs/'+j['id']+'/dossier.json')
   self.assertEqual((len(r['peers']),r['gaps']),(5,[]))
   self.assertEqual([p['social_posts']+p['actual_videos'] for p in r['peers']],[[]]*5)
+ def test_09_the_data_use_warning_is_above_the_consent(self):
+  with urllib.request.urlopen(self.url+'/',timeout=8) as f:page=f.read().decode()
+  self.assertIn('may keep what you type here and use it to improve the model',page)
+  self.assertLess(page.index('id="data-use"'),page.index('id="usage"'))
 class Scheduler(Server):
  """The same server, started the way the app starts it."""
  flags=[]
