@@ -666,10 +666,14 @@ def _brief(topic, records, claims, coverage):
         if c["status"] == "unknown"
     ][:8]
     missing = [item["channel"] for item in coverage if item["requested"] and not item["observed"]]
+    publishers = len({r["publisher"] for r in observed})
     label = (
         "No inspected observations yet. Open relevant leads or import reviewed source notes before drawing conclusions."
         if not observed
-        else f"{len(observed)} recorded observation(s) across {len(set(r['publisher'] for r in observed))} publisher label(s). Findings below are attributed to their sources."
+        else "Findings below come from "
+        + ("1 page" if len(observed) == 1 else f"{len(observed)} pages")
+        + (" by 1 publisher" if publishers == 1 else f" by {publishers} publishers")
+        + " and name their sources."
     )
     return {
         "summary": label,

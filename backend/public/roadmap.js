@@ -30,8 +30,8 @@ async function strategyPage() {
     }
   }
   select.append(
-    labeled('Pipeline B · competitor dossier', a),
-    labeled('Pipeline A · lead magnets', b),
+    labeled('Company report', a),
+    labeled('Lead magnets report', b),
     button(
       'Build unified strategy',
       async () => {
@@ -377,7 +377,7 @@ function reportTimeline(d) {
         events.push({
           date: years[0],
           title: d.target.name + ' · establishment',
-          detail: val + ' · ' + established.state + ' evidence state',
+          detail: val + ' · ' + factState(established),
           links: (established.evidence_ids || []).map((id) => ({ url: source(id)?.url, label: id })),
         });
     }
@@ -404,7 +404,7 @@ function reportTimeline(d) {
           return {
             date,
             title: ss.length + ' evidence records accessed',
-            detail: 'See full source ledger.',
+            detail: 'See Sources.',
             links: ss.slice(0, 3).map((x) => ({ url: x.url, label: x.id })),
           };
         }),
@@ -434,7 +434,7 @@ function reportTimeline(d) {
           ss
             .map((s) => s.title)
             .slice(0, 3)
-            .join(' · ') + (ss.length > 3 ? ' · See full source ledger' : ''),
+            .join(' · ') + (ss.length > 3 ? ' · See Sources' : ''),
         links: ss.slice(0, 3).map((s) => ({ url: s.url, label: s.id })),
       };
     }),

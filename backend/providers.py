@@ -552,13 +552,17 @@ def check_key(pid):
     except BadKey:
         reason = p['label'] + ' rejected this key.'
     except NoCredit:
-        reason = p['label'] + ' says there is no credit left on this account.'
+        reason = (
+            p['label'] + ' says there is no credit left on this account. Add credit there, or use another provider.'
+        )
     except RateLimited:
         reason = p['label'] + ' is rate limiting this key. Try again later.'
     except Refused:
         reason = p['label'] + ' refused the request. Check that the whole key was saved.'
     except EngineError:
-        reason = p['label'] + ' could not be reached or did not answer as expected.'
+        reason = (
+            p['label'] + ' could not be reached or did not answer as expected. Check your connection and test again.'
+        )
     else:
         names = [str(m.get('id', '')).removeprefix('models/') for m in _dicts((listed or {}).get('data'))]
         return {'ok': True, 'reason': 'The key works.', 'models': sorted(n for n in names if MODEL_ID.fullmatch(n))}

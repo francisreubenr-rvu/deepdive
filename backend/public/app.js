@@ -184,11 +184,16 @@ function showRoute() {
 }
 const TEST_NEXT =
   'Check the key on the provider’s page, save it again in Settings, then quit and reopen DeepDive and test once more.';
+// The engine's other reasons carry their own next step. A rejected key is the one that needs ours.
+const testWords = (r) => (!r.ok && /rejected this key/.test(r.reason) ? r.reason + ' ' + TEST_NEXT : r.reason);
 // First run: no provider can be used yet, so the run sheet gives the steps to get one.
 function renderSetup(s) {
   const box = $('#setup-sheet');
-  const chosen = box.querySelector('input:checked')?.value || s.providers[0]?.id;
-  box.replaceChildren(E('h2', 'Set up a provider'), E('p', 'DeepDive needs one AI provider key before it can run.'));
+  // Providers that need only their own key are listed, and preselected, first.
+  const oneKey = (p) => !!(p.search || s.tavily);
+  const providers = [...s.providers].sort((a, b) => oneKey(b) - oneKey(a));
+  const chosen = box.querySelector('input:checked')?.value || providers[0]?.id;
+  box.replaceChildren(E('h2', 'Set up a provider'), E('p', 'DeepDive needs an AI provider key before it can run.'));
   if (s.providers.some((p) => p.key_present))
     box.append(
       append(
@@ -203,7 +208,7 @@ function renderSetup(s) {
   };
   const choices = E('fieldset', null, 'setup-choices');
   choices.append(E('legend', 'Provider'));
-  for (const p of s.providers) {
+  for (const p of providers) {
     const radio = E('input');
     radio.type = 'radio';
     radio.name = 'setup-provider';
@@ -215,7 +220,15 @@ function renderSetup(s) {
       append(
         E('span'),
         E('strong', p.label),
-        E('span', p.search ? 'Can search the web itself.' : 'Needs a Tavily key to search the web.', 'meta'),
+        E(
+          'span',
+          p.search
+            ? 'One key. Can search the web itself.'
+            : s.tavily
+              ? 'One key. Your saved Tavily key does the web search.'
+              : 'Two keys to search the web: this one and a Tavily key.',
+          'meta',
+        ),
       ),
     );
     const page = safeLink(p.key_url, 'Get a key');
@@ -231,9 +244,10 @@ function renderSetup(s) {
     E(
       'p',
       (native ? '' : 'Open Settings from the DeepDive menu. ') +
-        'Keys are typed only in that window, never on this page. Tavily is optional and searches the web when its key is saved.',
+        'Keys are typed only in that window, never on this page. A Tavily key, when saved, does the web search.',
     ),
     native ? settings : null,
+    s.tavily ? null : safeLink('https://app.tavily.com/', 'Get a Tavily key'),
   );
   step('Quit DeepDive and open it again', E('p', 'A saved key is read when DeepDive starts.'));
   const result = E('p', '', 'test-result');
@@ -246,11 +260,11 @@ function renderSetup(s) {
     result.textContent = 'Testing without spending tokens…';
     try {
       const r = await api('/api/providers/test', { id });
-      result.textContent = r.ok ? r.reason : r.reason + ' ' + TEST_NEXT;
+      result.textContent = testWords(r);
       result.className = 'test-result ' + (r.ok ? '' : 'error-text');
       if (r.ok) await loadRoute();
     } catch (e) {
-      result.textContent = e.message + ' ' + TEST_NEXT;
+      result.textContent = e.message;
       result.className = 'test-result error-text';
     } finally {
       test.disabled = false;
@@ -505,6 +519,10 @@ function fwOriginal(fact) {
   const source = (reportData?.evidence || []).find((r) => r.id === id);
   return source ? safeLink(source.citation_url || source.url, 'Open the source page') : null;
 }
+// A year founded is its own period: do not print it twice.
+function hasPeriod(fact) {
+  return !!fact.period && !String(fact.value).includes(fact.period);
+}
 function sentence(text) {
   const t = String(text || '').replaceAll('_', ' ');
   return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
@@ -713,7 +731,7 @@ function fitChart(d) {
   const peers = d.peers.filter((p) => p.fit),
     f = figure('Competitive overlap', 'Buyer, offering and market relevance (0–2). Not market share.');
   if (!peers.length) {
-    f.append(E('p', 'No scored peer in this dossier.', 'viz-note'));
+    f.append(E('p', 'No competitor has an overlap score.', 'viz-note'));
     return f;
   }
   const sel = E('select');
@@ -792,7 +810,7 @@ function dateChart(d) {
   );
   const sel = E('select');
   sel.setAttribute('aria-label', 'Filter captured publications by peer');
-  const all = E('option', 'All scoped peers');
+  const all = E('option', 'All competitors');
   all.value = 'all';
   sel.append(all);
   d.peers.forEach((p, i) => {
@@ -901,7 +919,7 @@ function dateChart(d) {
 function evidenceChart(d) {
   const f = figure(
     'Evidence by source type',
-    'Exact counts of the source ledger. Multiple records can reference the same company or material.',
+    'Exact counts of the sources. Several records can cover the same company or material.',
   );
   const counts = {};
   d.evidence.forEach((e) => (counts[e.kind] = (counts[e.kind] || 0) + 1));
@@ -919,7 +937,7 @@ function evidenceChart(d) {
   });
   f.append(
     g,
-    E('p', d.evidence.length + ' evidence records · not a count of unique websites or verified outcomes.', 'viz-note'),
+    E('p', d.evidence.length + ' source records · not a count of unique websites or verified outcomes.', 'viz-note'),
   );
   return f;
 }
@@ -948,10 +966,12 @@ function publicationBars(d) {
   );
   return f;
 }
+const STAGES = { TOFU: 'Awareness', MOFU: 'Evaluation', BOFU: 'Decision' };
+const stageName = (s) => STAGES[String(s).toUpperCase()] || s;
 function stages(d) {
   const group = E('div', null, 'keyword-group');
   for (const k of d.keywords) {
-    group.append(append(E('div', null, 'keyword-pill'), E('span', k.stage), E('strong', k.term)));
+    group.append(append(E('div', null, 'keyword-pill'), E('span', stageName(k.stage)), E('strong', k.term)));
   }
   return group;
 }
@@ -980,7 +1000,12 @@ function factsTable(companies) {
   const tables = [];
   for (const field of fields) {
     const det = E('details', null, 'fact-field');
-    det.open = ['revenue', 'funding'].includes(field) || companies.some((c) => c.facts[field]?.check === 'quotation');
+    const found = companies.filter((c) => c.facts[field] && c.facts[field].state !== 'unknown'),
+      missing = companies.filter((c) => !found.includes(c));
+    // A field nobody has anything for stays closed.
+    det.open =
+      found.length > 0 &&
+      (['revenue', 'funding'].includes(field) || found.some((c) => c.facts[field].check === 'quotation'));
     tables.push(det);
     det.append(E('summary', labels[field]));
     const wrap = E('div', null, 'tablewrap'),
@@ -995,43 +1020,38 @@ function factsTable(companies) {
     }
     head.append(hr);
     table.append(head);
-    for (const c of companies) {
+    for (const c of found) {
       const tr = E('tr'),
         h = E('th', c.name),
         td = E('td'),
         stateTd = E('td');
       h.scope = 'row';
       const x = c.facts[field];
-      if (x) {
-        const val = x.state === 'unknown' ? x.reason : x.value;
-        td.append(E('div', typeof val === 'string' ? val : JSON.stringify(val)));
-        if (x.period) td.append(E('span', x.period, 'meta'));
-        const quote = fwQuote(x);
-        if (quote) td.append(quote, fwOriginal(x));
-        if (x.method) td.append(E('span', x.method + ' (' + x.confidence + ')', 'meta'));
-        td.append(cites(x));
-        stateTd.append(E('strong', factState(x), 'state-' + x.state));
-        if (Object.hasOwn(FW_SUBSTANTIVE, field)) {
-          const ix = new Map((reportData?.evidence || []).map((s) => [s.id, s]));
-          const depth = fwDepth(c, ix).find((v) => v.field === field);
-          if (depth)
-            stateTd.append(
-              E(
-                'p',
-                ['Two or more hosts', 'One host', 'Unresolved or unlinked'][depth.group] +
-                  ' · ' +
-                  (depth.hosts.join(', ') || 'no linked website'),
-                'meta fw-depth-inline',
-              ),
-            );
-        }
-      } else {
-        td.append(E('span', 'Not recorded', 'meta'));
-        stateTd.append(E('strong', 'Unknown', 'state-unknown'));
+      td.append(E('div', typeof x.value === 'string' ? x.value : JSON.stringify(x.value)));
+      if (hasPeriod(x)) td.append(E('span', x.period, 'meta'));
+      const quote = fwQuote(x);
+      if (quote) td.append(quote, fwOriginal(x));
+      if (x.method) td.append(E('span', x.method + ' (' + x.confidence + ')', 'meta'));
+      td.append(cites(x));
+      stateTd.append(E('strong', factState(x), 'state-' + x.state));
+      if (Object.hasOwn(FW_SUBSTANTIVE, field)) {
+        const ix = new Map((reportData?.evidence || []).map((s) => [s.id, s]));
+        const depth = fwDepth(c, ix).find((v) => v.field === field);
+        if (depth)
+          stateTd.append(
+            E(
+              'p',
+              ['Two or more websites', 'One website', 'Not established or no link'][depth.group] +
+                ' · ' +
+                (depth.hosts.join(', ') || 'no linked website'),
+              'meta fw-depth-inline',
+            ),
+          );
       }
       tr.append(h, td, stateTd);
       body.append(tr);
     }
+    if (missing.length) body.append(nothingRow(field, missing));
     table.append(body);
     wrap.append(table);
     det.append(wrap);
@@ -1043,6 +1063,42 @@ function factsTable(companies) {
     toggle.textContent = open ? 'Collapse all fields' : 'Expand all fields';
   };
   return wrapper;
+}
+// One closing row for the companies with nothing established. Each stated reason stays one click away.
+function nothingRow(field, companies) {
+  const why = E('details');
+  why.append(E('summary', 'Reason for each'));
+  for (const c of companies) {
+    const x = c.facts[field];
+    why.append(
+      append(
+        E('p'),
+        E('strong', c.name + '. '),
+        E('span', plainTerms(x?.reason || 'Not recorded')),
+        x?.period ? E('span', ' ' + x.period, 'meta') : null,
+        x ? cites(x) : null,
+      ),
+    );
+  }
+  const td = append(E('td'), E('div', companies.map((c) => c.name).join(', ')), why);
+  td.colSpan = 2;
+  const th = E('th', 'Nothing established');
+  th.scope = 'row';
+  return append(E('tr'), th, td);
+}
+// Reasons saved by the engine can carry a field's internal name.
+const plainTerms = (text) => String(text).replace(/\busers reach\b/g, 'users and reach');
+// A coverage note that several companies share is said once, with their names.
+function sharedNotes(companies) {
+  const names = new Map();
+  for (const c of companies)
+    if (c.coverage_note) names.set(c.coverage_note, [...(names.get(c.coverage_note) || []), c.name]);
+  const out = new Map();
+  for (const [note, who] of names) if (who.length > 1) out.set(note, who.join(', ') + ': ' + note);
+  return {
+    has: (note) => out.has(note),
+    [Symbol.iterator]: () => out.values(),
+  };
 }
 function entry(title, body, sub, item) {
   return append(
@@ -1080,8 +1136,8 @@ function render(d, id) {
         s.as_of +
         ' · ' +
         s.window_days +
-        '-day window · Scope ' +
-        s.scope_status +
+        '-day window' +
+        (s.scope_status === 'inferred' ? ' · Market and buyer inferred' : ' · Scope ' + s.scope_status) +
         (id && current?.id === id && current?.source === 'dot-research' ? ' · Dot research' : ''),
       'meta',
     ),
@@ -1133,6 +1189,8 @@ function render(d, id) {
     body = E('div', null, 'report-content');
   layout.append(nav, body);
   root.append(layout);
+  const videoIdeas = d.signature_concepts.length > 0,
+    campaignIdeas = d.tofu_themes.length > 0;
   const sections = [
     ['reading-edition', 'Research brief'],
     ['source-depth', 'Evidence depth'],
@@ -1140,11 +1198,11 @@ function render(d, id) {
     ['overview', 'Overview'],
     ['comparison', 'Company comparison'],
     ['peers', 'Competitor audit'],
-    ['keywords', 'Target keywords'],
-    ['videos', 'Founder concepts'],
-    ['themes', 'TOFU themes'],
+    ...(d.keywords.length ? [['keywords', 'Target keywords']] : []),
+    ...(videoIdeas ? [['videos', 'Founder concepts']] : []),
+    ...(campaignIdeas ? [['themes', 'Awareness themes']] : []),
     ['gaps', 'Review and gaps'],
-    ['sources', 'Source ledger'],
+    ['sources', 'Sources'],
   ];
   for (const [key, label] of sections) {
     const a = E('a', label);
@@ -1153,8 +1211,8 @@ function render(d, id) {
   }
   fwResearchEdition(d, body);
   if (id) {
-    const chapter = body.querySelector('#source-depth');
-    if (chapter) chapter.append(fwOriginPanel(id));
+    const method = body.querySelector('.fw-method');
+    if (method) method.append(fwOriginPanel(id));
   }
   if (typeof gsCommercialContext === 'function') {
     const commercial = gsCommercialContext(d);
@@ -1169,40 +1227,31 @@ function render(d, id) {
   const posts = d.peers.reduce((a, p) => a + (p.social_posts?.length || 0), 0),
     clips = d.peers.reduce((a, p) => a + (p.actual_videos?.length || 0), 0); // optional sections: shown only when captured
   const overview = heading(body, 'Overview', 'overview');
-  overview.append(
-    E(
-      'p',
-      'Use these charts to compare the evidence and sample, not company size or revenue. The full company narrative is in the research brief.',
-      'meta',
-    ),
-  );
+  overview.append(E('p', 'These charts compare the evidence, not company size or revenue.', 'meta'));
+  if (typeof reportTimeline === 'function') overview.append(reportTimeline(d));
+  const viz = E('div', null, 'viz-grid');
+  append(viz, fitChart(d), posts ? dateChart(d) : null, evidenceChart(d), posts + clips ? publicationBars(d) : null);
+  overview.append(viz);
+  // These repeat the evidence bars above, so they start closed.
   const metrics = E('div', null, 'metrics');
   for (const [n, label] of [
-    [d.peers.length, 'Competitors scoped'],
-    [d.evidence.length, 'Evidence records'],
-    ...(posts ? [[posts, 'Captured publications']] : []),
-    ...(clips ? [[clips, 'Actual videos verified']] : []),
+    [d.peers.length, 'Competitors compared'],
+    [d.evidence.length, 'Source records'],
+    [posts, 'Captured publications'],
+    [clips, 'Actual videos verified'],
     [d.signature_concepts.length, 'Founder concepts'],
     [d.keywords.length, 'Target keywords'],
   ])
-    metrics.append(append(E('div', null, 'metric'), E('strong', n), E('span', label)));
-  overview.append(metrics);
-  if (typeof reportTimeline === 'function') overview.append(reportTimeline(d));
-  const viz = E('div', null, 'viz-grid');
-  append(
-    viz,
-    coverageChart(d),
-    fitChart(d),
-    posts ? dateChart(d) : null,
-    evidenceChart(d),
-    posts + clips ? publicationBars(d) : null,
-  );
-  overview.append(viz);
+    if (n) metrics.append(append(E('div', null, 'metric'), E('strong', n), E('span', label)));
+  const counted = E('details', null, 'fw-disclosure');
+  counted.append(E('summary', 'Counts and fact map'), metrics, coverageChart(d));
+  overview.append(counted);
   heading(body, 'Company comparison', 'comparison').append(factsTable([d.target, ...d.peers]));
   const peers = heading(body, 'Competitor audit', 'peers');
+  const shared = sharedNotes([d.target, ...d.peers]);
+  for (const note of shared) peers.append(E('p', note, 'meta'));
   for (const [pi, p] of [d.target, ...d.peers].entries()) {
     const det = E('details', null, 'peer');
-    det.open = true;
     det.id = 'company-audit-' + pi;
     det.append(E('summary', p.name));
     if (pi === 0) {
@@ -1221,7 +1270,7 @@ function render(d, id) {
         ),
         cites(p.fit),
       );
-    det.append(E('h4', 'Positioning terms'));
+    if (p.positioning_terms.length) det.append(E('h4', 'Positioning terms'));
     for (const t of p.positioning_terms)
       det.append(append(E('p'), E('strong', t.term), E('span', ' · ' + t.type, 'meta'), cites(t)));
     if (p.social_posts?.length) {
@@ -1262,39 +1311,59 @@ function render(d, id) {
         det.append(el);
       }
     }
-    if (p.coverage_note) det.append(E('p', p.coverage_note, 'meta'));
+    if (p.coverage_note && !shared.has(p.coverage_note)) det.append(E('p', p.coverage_note, 'meta'));
     peers.append(det);
   }
-  const kw = heading(body, 'Target keywords', 'keywords');
-  kw.append(stages(d));
-  for (const x of d.keywords)
-    kw.append(
-      entry(
-        x.term,
-        x.buyer_reason,
-        x.stage +
-          ' · Search volume: ' +
-          (typeof x.search_volume === 'string' ? x.search_volume : JSON.stringify(x.search_volume)),
-        x,
-      ),
+  if (d.keywords.length) {
+    const kw = heading(body, 'Target keywords', 'keywords');
+    kw.append(stages(d));
+    for (const x of d.keywords)
+      kw.append(
+        entry(
+          x.term,
+          x.buyer_reason,
+          stageName(x.stage) +
+            ' · Search volume: ' +
+            (typeof x.search_volume === 'string' ? x.search_volume : JSON.stringify(x.search_volume)),
+          x,
+        ),
+      );
+  }
+  if (videoIdeas) {
+    const videos = heading(body, 'Founder signature concepts', 'videos');
+    videos.append(
+      E('p', 'Proposed talking topics, not scripts or existing videos. Verify proof before publication.', 'meta'),
     );
-  const videos = heading(body, 'Founder signature concepts', 'videos');
-  videos.append(
-    E('p', 'Proposed talking topics, not scripts or existing videos. Verify proof before publication.', 'meta'),
-  );
-  const conceptCards = E('div', null, 'content-columns');
-  for (const x of d.signature_concepts)
-    conceptCards.append(
-      entry(x.title, x.outline, x.status + ' · Audience: ' + x.audience + ' · Proof needed: ' + x.proof_needed, x),
-    );
-  videos.append(conceptCards);
-  const themes = heading(body, 'Awareness campaign themes', 'themes');
-  const themeCards = E('div', null, 'content-columns');
-  for (const x of d.tofu_themes)
-    themeCards.append(entry(x.title, x.buyer_problem + ': ' + x.repeatable_format, x.status + ' · CTA: ' + x.CTA, x));
-  themes.append(themeCards);
+    const conceptCards = E('div', null, 'content-columns');
+    for (const x of d.signature_concepts)
+      conceptCards.append(
+        entry(x.title, x.outline, x.status + ' · Audience: ' + x.audience + ' · Proof needed: ' + x.proof_needed, x),
+      );
+    videos.append(conceptCards);
+  }
+  if (campaignIdeas) {
+    const themes = heading(body, 'Awareness campaign themes', 'themes');
+    const themeCards = E('div', null, 'content-columns');
+    for (const x of d.tofu_themes)
+      themeCards.append(
+        entry(x.title, fwStop(x.buyer_problem) + ' ' + x.repeatable_format, x.status + ' · CTA: ' + x.CTA, x),
+      );
+    themes.append(themeCards);
+  }
   const gaps = heading(body, 'Review and gaps', 'gaps');
   for (const x of d.gaps) gaps.append(E('p', '• ' + x));
+  const noTerms = [d.target, ...d.peers].filter((c) => !c.positioning_terms.length).map((c) => c.name),
+    noStages = Object.keys(STAGES).filter((k) => !d.keywords.some((x) => String(x.stage).toUpperCase() === k));
+  for (const line of [
+    !videoIdeas && 'No founder video concept was recorded.',
+    !campaignIdeas && 'No awareness campaign theme was recorded.',
+    noTerms.length && 'No positioning terms were recorded for ' + noTerms.join(', ') + '.',
+    noStages.length &&
+      'No keyword was recorded for ' +
+        noStages.map(stageName).join(' or ') +
+        '. Do not infer demand from the other stages.',
+  ])
+    if (line) gaps.append(E('p', '• ' + line));
   gaps.append(
     E('h3', 'Timing and corrections'),
     E(
@@ -1307,7 +1376,7 @@ function render(d, id) {
   );
   for (const x of d.timing.corrections || []) gaps.append(E('p', String(x)));
   gaps.append(E('p', 'Lead-magnet collection deferred. Handoff included in JSON export.', 'notice'));
-  const sources = heading(body, 'Source ledger', 'sources');
+  const sources = heading(body, 'Sources', 'sources');
   for (const x of d.evidence) {
     const n = E('div', null, 'entry source');
     n.id = 'source-' + x.id;
@@ -1441,6 +1510,11 @@ const fwString = (x) =>
             .map(([k, v]) => k.replaceAll('_', ' ') + ': ' + fwString(v))
             .join('; ')
       : String(x);
+// Ends a saved phrase with one stop, so joined sentences never read "..".
+const fwStop = (text) => {
+  const t = fwString(text).trim();
+  return !t || /[.!?…]["”’)]?$/.test(t) ? t : t + '.';
+};
 const fwName = (n) => String(n || 'Not recorded').replaceAll('_', ' ');
 function fwCitations(ids, index, prefix = 'source-') {
   const out = E('span', null, 'fw-refs');
@@ -1456,7 +1530,7 @@ function fwPassage(parent, text, refs, index, cls = 'fw-prose') {
     .filter(Boolean)) {
     const p = E('p', null, cls);
     let at = 0;
-    const re = /\[([^\]\n]{1,180})\]/g;
+    const re = /[[(]([^\])\n]{1,180})[\])]/g;
     for (const m of para.matchAll(re)) {
       const ids = m[1].split(/[;,]\s*/).map((x) => x.trim());
       if (!ids.length || !ids.every((id) => index.has(id))) continue;
@@ -1571,20 +1645,17 @@ function fwSourceDepth(d, body, index) {
   const companies = [d.target, ...fwArr(d.peers)],
     rows = companies.map((c) => ({ name: c.name, details: fwDepth(c, index) }));
   const labels = [
-    ['Two or more hosts', 'fw-forest'],
-    ['One host', 'fw-clay'],
-    ['Unresolved or unlinked', 'fw-unresolved'],
+    ['Two or more websites', 'fw-forest'],
+    ['One website', 'fw-clay'],
+    ['Not established or no link', 'fw-unresolved'],
   ];
   const sec = heading(body, 'Where the evidence holds', 'source-depth');
   sec.classList.add('fw-edition');
   const f = E('figure', null, 'fw-plate'),
     cap = E('figcaption');
   cap.append(
-    E('h3', 'Which facts have more than one source host?'),
-    E(
-      'p',
-      'Six substantive fields per company. Each bar counts fields, not websites, confidence scores or company performance.',
-    ),
+    E('h3', 'Which facts come from more than one website?'),
+    E('p', 'Six facts per company. Each bar counts facts, not websites, confidence scores or company performance.'),
   );
   f.append(cap, fwLegend('Source-depth categories', labels));
   for (const row of rows)
@@ -1595,17 +1666,19 @@ function fwSourceDepth(d, body, index) {
         labels,
       ),
     );
-  f.append(
+  const method = E('details', null, 'fw-disclosure fw-method');
+  method.append(
+    E('summary', 'How this was counted'),
     E(
       'p',
-      'DeepDive counts distinct linked hostnames after removing “www.” A second host can repeat the first source. Multiple hosts do not establish independence. Unknown fields stay unresolved even if a source explains the gap.',
+      'DeepDive counts the different websites linked to a fact, ignoring “www.” A second website can repeat the first, so two are not proof of independence. An unknown fact stays unknown even when a source explains the gap.',
       'fw-footnote',
     ),
   );
   sec.append(f);
   const companion = E('details', null, 'fw-disclosure');
   companion.dataset.printDuplicateOf = 'comparison';
-  companion.append(E('summary', 'Inspect the six fields behind each bar'));
+  companion.append(E('summary', 'Inspect the six facts behind each bar'));
   const detailRows = rows.flatMap((r) =>
     r.details.map((x) => {
       const links = E('span', x.hosts.join(', ') || 'No linked website');
@@ -1614,11 +1687,7 @@ function fwSourceDepth(d, body, index) {
     }),
   );
   companion.append(
-    fwTable(
-      ['Company / field', 'Saved state', 'Chart class', 'Linked hosts and receipts'],
-      detailRows,
-      'Field-by-field source depth',
-    ),
+    fwTable(['Company and fact', 'Saved state', 'Websites', 'Links'], detailRows, 'Websites behind each fact'),
   );
   sec.append(companion);
   const target = rows[0],
@@ -1630,15 +1699,11 @@ function fwSourceDepth(d, body, index) {
       ? high.map((r) => r.label).join(', ') +
         ' ' +
         (high.length === 1 ? 'has' : 'have') +
-        ' support linked from more than one hostname.'
-      : 'No substantive target field has support linked from more than one hostname.',
-    solo.length ? 'The single-host fields are ' + solo.map((r) => r.label.toLowerCase()).join(', ') + '.' : '',
+        ' support linked from more than one website.'
+      : 'No fact about ' + target.name + ' is linked to more than one website.',
+    solo.length ? 'Linked to one website: ' + solo.map((r) => r.label.toLowerCase()).join(', ') + '.' : '',
     missing.length
-      ? 'In this report, ' +
-        missing.map((r) => r.label.toLowerCase()).join(', ') +
-        ' ' +
-        (missing.length === 1 ? 'is' : 'are') +
-        ' unresolved or lack a usable source link.'
+      ? 'Not established or without a usable link: ' + missing.map((r) => r.label.toLowerCase()).join(', ') + '.'
       : '',
   ]
     .filter(Boolean)
@@ -1649,6 +1714,8 @@ function fwSourceDepth(d, body, index) {
     [...high, ...solo].flatMap((r) => r.refs),
     index,
   );
+  sec.append(method);
+  return method;
 }
 function fwResearchEdition(d, body) {
   const index = new Map(fwArr(d.evidence).map((x) => [x.id, x])),
@@ -1660,49 +1727,8 @@ function fwResearchEdition(d, body) {
     facts = target.facts || {},
     supported = fwDepth(target, index),
     windowEnd = fwScopeDate(s.as_of);
-  const intro = E('div', null, 'fw-intro');
-  const text = E('div');
-  text.append(E('h3', s.company || target.name));
-  fwPassage(
-    text,
-    target.overview || s.offer || 'No company overview was recorded.',
-    target.evidence_ids,
-    index,
-    'fw-lede',
-  );
-  intro.append(text);
-  const key = supported.filter((x) => x.group !== 2).length,
-    measure = E('div', null, 'fw-pull');
-  measure.append(
-    E('strong', key + ' / ' + supported.length),
-    E('span', 'substantive target fields with a value and a linked website'),
-  );
-  intro.append(measure);
-  sec.append(intro);
-  const context = fwGroup(sec, 'Who this research is for');
-  fwNarr(
-    context,
-    'The dossier scopes ' +
-      (s.offer || 'an offer that has not been specified') +
-      '. Its intended buyer is ' +
-      (s.buyer || 'not specified') +
-      '; the market is ' +
-      (s.geo || 'not specified') +
-      '.' +
-      (s.scope_status ? ' Scope status: ' + fwName(s.scope_status) + '.' : ''),
-  );
-  fwNarr(
-    context,
-    'Read this as a ' +
-      fwName(d.status) +
-      ' report' +
-      (windowEnd ? ' as of ' + windowEnd : '') +
-      '. It compares ' +
-      peers.length +
-      ' scoped peers and cites ' +
-      index.size +
-      ' ledger records. A company profile, an estimate, a captured publication and a campaign proposal answer different questions. The chapters below keep them separate.',
-  );
+  const key = supported.filter((x) => x.group !== 2).length;
+  sec.append(E('p', key + ' of ' + supported.length + ' company facts have a value and a linked source.', 'meta'));
   const core = fwGroup(sec, 'What you can say about the company');
   let shown = 0;
   for (const [field, label] of Object.entries(FW_SUBSTANTIVE)) {
@@ -1710,8 +1736,7 @@ function fwResearchEdition(d, body) {
     if (!fwResolvedFact(fact)) continue;
     shown++;
     const line = E('p', null, 'fw-prose');
-    line.append(E('strong', label + '. '), document.createTextNode(fwString(fact.value)));
-    if (fact.period) line.append(document.createTextNode(' Period: ' + fact.period + '.'));
+    line.append(E('strong', label + '. '), document.createTextNode(fwStop(fact.value)));
     if (fact.state === 'estimated')
       line.append(
         document.createTextNode(
@@ -1721,6 +1746,7 @@ function fwResearchEdition(d, body) {
             '.',
         ),
       );
+    if (hasPeriod(fact)) line.append(E('span', ' Period: ' + fact.period, 'meta fw-period'));
     line.append(fwCitations(fact.evidence_ids, index));
     core.append(line);
     const quote = fact.check === 'quotation' ? fwQuote(fact) : null;
@@ -1729,31 +1755,76 @@ function fwResearchEdition(d, body) {
   if (!shown)
     fwNarr(
       core,
-      'No substantive target fact in this dossier has a recorded value. The company description is not a substitute for evidence about scale, age or financing.',
+      'No fact about the company has a recorded value. The company description is not a substitute for evidence about scale, age or financing.',
     );
   const unknowns = Object.entries(FW_SUBSTANTIVE).filter(([k]) => !fwResolvedFact(facts[k]));
   if (unknowns.length) {
     const limits = fwGroup(sec, 'What you should not claim');
     for (const [k, l] of unknowns) {
       const f = facts[k];
-      fwNarr(limits, l + ': ' + (f?.reason || 'The saved dossier does not establish a value.'), f?.evidence_ids, index);
+      fwNarr(
+        limits,
+        l + ': ' + plainTerms(f?.reason || 'This report does not establish a value.'),
+        f?.evidence_ids,
+        index,
+      );
     }
   }
-  fwSourceDepth(d, body, index);
+  sec.append(E('h3', s.company || target.name));
+  fwPassage(
+    sec,
+    target.overview || s.offer || 'No company overview was recorded.',
+    target.evidence_ids,
+    index,
+    'fw-lede',
+  );
+  const context = fwGroup(sec, 'Who this research is for');
+  fwNarr(
+    context,
+    'The offer studied is ' +
+      fwStop(s.offer || 'not specified') +
+      ' The intended buyer is ' +
+      (s.buyer || 'not specified') +
+      ' and the market is ' +
+      fwStop(s.geo || 'not specified') +
+      (s.scope_status === 'inferred' ? ' DeepDive inferred this scope.' : ''),
+  );
+  fwNarr(
+    context,
+    'Read this as a ' +
+      fwName(d.status) +
+      ' report' +
+      (windowEnd ? ' as of ' + windowEnd : '') +
+      '. It compares ' +
+      peers.length +
+      ' competitors and cites ' +
+      index.size +
+      ' sources. A company profile, an estimate, a captured publication and a campaign proposal answer different questions. The chapters below keep them separate.',
+  );
+  const method = fwSourceDepth(d, body, index);
   const decision = heading(body, 'From research to editorial decisions', 'editorial-decisions');
   decision.classList.add('fw-edition');
-  decision.append(fwPositionMap(d, index));
+  const map = fwPositionMap(d, index, method);
+  if (map) decision.append(map);
   const peersSec = fwGroup(decision, 'What the peer sample can teach you');
   if (!peers.length)
     fwNarr(
       peersSec,
       'No comparator was scoped. Do not characterize a format or position as a competitor pattern until at least one comparable publisher has been inspected.',
     );
+  const shared = sharedNotes(peers);
+  if (peers.length)
+    fwNarr(
+      peersSec,
+      'A company with no dated post or video below had none in this saved sample: an audit limit, not proof of silence. A listed item shows that it exists, not its reach, engagement or conversion.',
+    );
+  for (const note of shared) fwNarr(peersSec, 'Coverage note, ' + note);
   for (const [pi, p] of peers.entries()) {
     const card = E('article', null, 'fw-peer-reading');
     card.append(E('h4', p.name));
     const complete = E('a', 'Full company profile and captured material');
     complete.href = '#company-audit-' + (pi + 1);
+    complete.onclick = () => ($('#company-audit-' + (pi + 1)).open = true);
     card.append(complete);
     const pos = fwArr(p.positioning_terms).filter((x) => x.term);
     if (pos.length)
@@ -1790,12 +1861,7 @@ function fwResearchEdition(d, body) {
       );
       card.append(line);
     }
-    if (!pubs.length && !videos.length)
-      fwNarr(
-        card,
-        'No dated post or verified video listing appears in this saved sample. That is an audit limit, not proof of silence.',
-      );
-    else
+    if (pubs.length || videos.length)
       fwNarr(
         card,
         'Sample: ' +
@@ -1806,52 +1872,47 @@ function fwResearchEdition(d, body) {
           videos.length +
           ' video listing' +
           (videos.length === 1 ? '' : 's') +
-          '. Their presence establishes availability, not reach, engagement or conversion.',
+          '.',
       );
-    if (p.coverage_note) fwNarr(card, 'Coverage note: ' + p.coverage_note);
+    if (p.coverage_note && !shared.has(p.coverage_note)) fwNarr(card, 'Coverage note: ' + p.coverage_note);
     peersSec.append(card);
   }
-  const stages = fwGroup(decision, 'Turn intent into a content test');
   const keys = fwArr(d.keywords);
-  for (const [stage, title, action] of [
-    ['TOFU', 'Awareness', 'Use an educational format and test whether the audience recognizes the problem.'],
-    [
-      'MOFU',
-      'Evaluation',
-      'Prototype a practical resource; check actual resource availability before promising a download.',
-    ],
-    [
-      'BOFU',
-      'Decision',
-      'Use a concrete buying question. Confirm the offer, commercial terms and any applicable release gate before publishing.',
-    ],
-  ]) {
-    const matched = keys.filter((x) => String(x.stage).toUpperCase() === stage);
-    const block = E('div', null, 'fw-funnel-row');
-    block.append(E('h4', title + ' · ' + stage));
-    if (matched.length) {
+  const tests = {
+    TOFU: 'Use an educational format and test whether the audience recognizes the problem.',
+    MOFU: 'Prototype a practical resource; check actual resource availability before promising a download.',
+    BOFU: 'Use a concrete buying question. Confirm the offer, commercial terms and any applicable release gate before publishing.',
+  };
+  const funnel = Object.entries(tests)
+    .map(([stage, action]) => ({ stage, action, matched: keys.filter((x) => String(x.stage).toUpperCase() === stage) }))
+    .filter((x) => x.matched.length);
+  if (funnel.length) {
+    const group = fwGroup(decision, 'Turn intent into a content test');
+    for (const { stage, action, matched } of funnel) {
+      const block = E('div', null, 'fw-funnel-row');
+      block.append(E('h4', stageName(stage) + ' (' + stage + ')'));
       for (const k of matched)
         fwNarr(block, '“' + k.term + '”' + (k.buyer_reason ? ': ' + k.buyer_reason : '.'), k.evidence_ids, index);
       fwNarr(block, 'Suggested test: ' + action);
-    } else fwNarr(block, 'No ' + stage + ' term was recorded. Do not infer demand from the other stages.');
-    stages.append(block);
+      group.append(block);
+    }
   }
   const themes = fwArr(d.tofu_themes),
     concepts = fwArr(d.signature_concepts);
+  if (!themes.length && !concepts.length) return;
   const editor = fwGroup(decision, 'The first two creative decisions');
   if (themes.length) {
     const x = themes[0];
     fwNarr(
       editor,
       'Campaign candidate: “' +
-        x.title +
-        '.” The brief identifies ' +
-        (x.buyer_problem || 'an unspecified buyer problem') +
-        '. Its repeatable format is ' +
-        (x.repeatable_format || 'not specified') +
-        '. ' +
-        (x.CTA ? 'Suggested call to action: ' + x.CTA + '. ' : '') +
-        'The saved evidence label is ' +
+        fwStop(x.title) +
+        '” Buyer problem: ' +
+        fwStop(x.buyer_problem || 'not specified') +
+        ' Repeatable format: ' +
+        fwStop(x.repeatable_format || 'not specified') +
+        (x.CTA ? ' Suggested call to action: ' + fwStop(x.CTA) : '') +
+        ' Evidence label: ' +
         fwName(x.status) +
         ', not proof of performance.',
       x.evidence_ids,
@@ -1863,20 +1924,15 @@ function fwResearchEdition(d, body) {
     fwNarr(
       editor,
       'Founder video candidate: “' +
-        x.title +
-        '.” ' +
-        fwString(x.outline) +
-        (x.audience ? ' Intended audience: ' + x.audience + '.' : '') +
+        fwStop(x.title) +
+        '” ' +
+        fwStop(x.outline) +
+        (x.audience ? ' Intended audience: ' + fwStop(x.audience) : '') +
         (x.proof_needed ? ' Before production: ' + x.proof_needed : ''),
       x.evidence_ids,
       index,
     );
   }
-  if (!themes.length && !concepts.length)
-    fwNarr(
-      editor,
-      'No campaign or founder-video concept was recorded. Start from a sourced buyer problem rather than inventing a signature format.',
-    );
 }
 function fwSpecialEdition(d) {
   const sections = fwArr(d.sections),
@@ -1950,7 +2006,7 @@ function fwSpecialEdition(d) {
       reading,
       (anchor.label || 'Selected finding') +
         ': ' +
-        (anchor.detail || 'No supporting detail was recorded.') +
+        fwStop(anchor.detail || 'No supporting detail was recorded.') +
         ' Saved status: ' +
         fwName(anchor.state) +
         '.',
@@ -1983,7 +2039,7 @@ function fwSpecialEdition(d) {
 
 // An empirical content figure: exact normalized terms recorded for specific companies.
 // Absence is always absence from this sample, never absence from a company’s vocabulary.
-function fwPositionMap(d, index) {
+function fwPositionMap(d, index, method) {
   const companies = [d.target, ...fwArr(d.peers)],
     all = new Map(),
     norm = (t) =>
@@ -2010,17 +2066,15 @@ function fwPositionMap(d, index) {
   const fig = E('figure', null, 'fw-plate fw-position-plate'),
     cap = E('figcaption');
   cap.append(
-    E('h3', 'Where the cohort shares a vocabulary'),
+    E('h3', 'Words the companies share'),
     E(
       'p',
       'A dot marks a sourced positioning term recorded for that company. A dash means not captured, not that the company never uses the term.',
     ),
   );
   fig.append(cap);
-  if (!terms.length) {
-    fig.append(E('p', 'No source-linked positioning terms are available to compare.', 'fw-footnote'));
-    return fig;
-  }
+  // With nothing to compare the figure is left out; Review and gaps names the missing terms.
+  if (!terms.length) return null;
   const key = E('ol', null, 'fw-cohort-key');
   companies.forEach((c) => key.append(E('li', c.name)));
   fig.append(key);
@@ -2065,16 +2119,20 @@ function fwPositionMap(d, index) {
   } else
     fwNarr(
       fig,
-      'No exact term recurs across the scoped profiles. This does not establish differentiation: two competitors can describe the same offer using different words.',
+      'No term appears for two companies. This does not show they differ: two companies can describe the same offer in different words.',
     );
-  fig.append(
+  if (rendered.length < terms.length)
+    fig.append(
+      E(
+        'p',
+        'Showing ' + rendered.length + ' of ' + terms.length + ' terms. Competitor audit lists each company’s terms.',
+        'fw-footnote',
+      ),
+    );
+  method.append(
     E(
       'p',
-      'Showing ' +
-        rendered.length +
-        ' of ' +
-        terms.length +
-        ' terms, ordered by the number of matched companies, then alphabetically. Matching ignores letter case and repeated spaces, not synonyms. The labels can be normalized by the researcher, so they are not necessarily verbatim website copy. Follow any mark to its receipt.',
+      'Shared words are ordered by the number of companies, then alphabetically. Matching ignores letter case and repeated spaces, not synonyms. The researcher can reword a term, so it may not be the website’s own wording. Each mark links to its source.',
       'fw-footnote',
     ),
   );
@@ -2084,15 +2142,13 @@ function fwPositionMap(d, index) {
 // Enrichment is a local read, never a prerequisite for opening the strict dossier.
 function fwOriginPanel(runId) {
   const panel = E('aside', null, 'fw-origin-card');
-  panel.setAttribute('aria-label', 'Source origin assessment');
-  const h = E('h3', 'Source origins'),
+  panel.setAttribute('aria-label', 'Where the sources come from');
+  const h = E('h3', 'Where the sources come from'),
     out = E('div');
   out.setAttribute('aria-live', 'polite');
   panel.append(h, out);
   async function refresh() {
-    out.replaceChildren(
-      E('p', 'Checking the saved source register for distinct documents and known origin families…', 'meta'),
-    );
+    out.replaceChildren(E('p', 'Checking the saved sources for different pages and known originals…', 'meta'));
     try {
       const r = await api('/api/runs/' + encodeURIComponent(runId) + '/origin-metrics');
       const s = r.origin_summary;
@@ -2100,9 +2156,9 @@ function fwOriginPanel(runId) {
       const m = E('dl', null, 'run-receipt');
       for (const [k, label] of [
         ['selected_records', 'Included source records'],
-        ['canonical_documents', 'Canonical documents'],
-        ['known_families', 'Known origin families'],
-        ['unknown_origin_records', 'Records of uncertain origin'],
+        ['canonical_documents', 'Different pages'],
+        ['known_families', 'Known original sources'],
+        ['unknown_origin_records', 'Records whose original is unknown'],
       ]) {
         const v = s[k];
         m.append(append(E('div'), E('dt', label), E('dd', Number.isInteger(v) ? v : 'Not classified')));
@@ -2113,7 +2169,7 @@ function fwOriginPanel(runId) {
           'p',
           s.independence_assessed === true && Number.isInteger(s.independently_verified_pairs)
             ? s.independently_verified_pairs + ' independently verified evidence pairs within this assessment.'
-            : 'Claim-level independence was not assessed. Two hostnames or publications may repeat one original source. Unknown origin is not proof of independence.',
+            : 'DeepDive did not check whether these sources are independent of each other. Two websites may repeat one original, and an unknown original is not proof of independence.',
           'meta',
         ),
       );
@@ -2122,8 +2178,8 @@ function fwOriginPanel(runId) {
     } catch (err) {
       panel.dataset.originState = 'unavailable';
       out.replaceChildren(
-        E('p', 'Origin assessment unavailable. The saved report and its sources are still readable.', 'meta'),
-        button('Retry source origins', refresh),
+        E('p', 'This could not be checked. The saved report and its sources are still readable.', 'meta'),
+        button('Check again', refresh),
       );
     }
   }

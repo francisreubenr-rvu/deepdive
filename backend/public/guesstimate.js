@@ -320,15 +320,36 @@ function gsCommercialContext(report) {
   host.classList.add('gs-strict-commercial');
   for (const item of observations) {
     if (!item || typeof item.text !== 'string') continue;
+    const subject = gsHuman(item.field || 'Commercial reference'),
+      unit = item.unit === 'other' ? '' : item.unit,
+      low = gsNumber(item.amount_low),
+      high = gsNumber(item.amount_high),
+      amount = (v) => (unit ? gsFmt(v, unit) : v.toLocaleString('en-US')),
+      value =
+        low === null
+          ? item.text
+          : high === null
+            ? 'at least ' + amount(low)
+            : amount(low) + (high !== low ? ' to ' + amount(high) : ''),
+      period = item.period && item.period !== 'unknown' ? item.period : '';
     const body = gsBox('gs-record'),
-      label =
-        (item.id ? item.id + ' · ' : '') +
-        gsHuman(item.field || 'Commercial reference') +
-        ' · ' +
-        gsStr(item.period || item.as_of, 'Period not established');
+      label = subject.charAt(0).toUpperCase() + subject.slice(1) + ': ' + value + (period ? ' · ' + period : '');
     body.append(
       E('p', item.text),
-      E('p', [item.status && gsHuman(item.status), item.scope, item.unit].filter(Boolean).join(' · '), 'gs-note'),
+      E(
+        'p',
+        [
+          item.status && gsHuman(item.status),
+          item.scope,
+          unit,
+          period ? '' : 'Period not established',
+          item.as_of && 'As of ' + item.as_of,
+          item.id,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        'gs-note',
+      ),
     );
     const evidence = gsBox('gs-cites');
     for (const id of [...new Set([...gsArr(item.source_ids), ...gsArr(item.date_source_ids)])]) {
@@ -541,7 +562,7 @@ function gsReviewEvidence(mapping, result, projection, selected, apply, skip, se
         (item.label || item.id) + (item.kind === 'product_line' ? ' · product line' : ' · company scale'),
       ),
     );
-  co.append(intelOpt('', 'Do not assume a complete buyer cohort'));
+  co.append(intelOpt('', 'Do not assume a complete buyer group'));
   for (const item of options.cohort) co.append(intelOpt(item.id, item.label || item.id));
   const knownSc =
     options.scale.find((c) => c.id === applied.scale_id) || options.scale.find((c) => c.id === recommended.scale_id);
@@ -597,7 +618,7 @@ function gsReviewEvidence(mapping, result, projection, selected, apply, skip, se
   }
   const [line, ok] = check('I reviewed the source, date, unit and scope. Apply this only as a planning assumption.');
   const [aligned, agree] = check(
-    'Assume the selected cohort covers the same scope and period as this scenario. This is not independently established.',
+    'Assume the selected buyer group covers the same scope and period as this scenario. This is not independently established.',
   );
   const go = gsBtn(
     'Apply reviewed candidates',
@@ -643,7 +664,7 @@ function gsReviewEvidence(mapping, result, projection, selected, apply, skip, se
         ? 'A reviewed assumption is applied to the current scenario.'
         : 'No source assumption has been applied.') +
       ' The report’s original factual calculation remains unchanged.' +
-      (x?.kind === 'product_line' ? ' A company-wide buyer cohort cannot be assigned to a product-line pool.' : '');
+      (x?.kind === 'product_line' ? ' A company-wide buyer group cannot be assigned to a product-line pool.' : '');
   }
   s.onchange = () => {
     end.value = '';
@@ -748,7 +769,7 @@ function gsSession(panel, ctx, alive) {
   panel.append(mast);
   const subjectChoice = E('select');
   if (choices.length > 1) {
-    subjectChoice.append(intelOpt('', 'Choose one dossier subject'));
+    subjectChoice.append(intelOpt('', 'Choose one company'));
     const labels = [...new Set(choices.map((e) => e.name))];
     for (const l of labels) subjectChoice.append(intelOpt(l, l));
     subjectChoice.value = subjectName;
@@ -1474,7 +1495,7 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
   const rankBasis = sc.buyer_count_basis ?? sc.rank_basis ?? sc.rank_note ?? null;
   const stats = [
     [n === null ? 'Buyer count not established' : n + ' anonymous buyer slots', 'Not an assignment to named clients.'],
-    [gsFmt(sc.average_if_n, unit), 'Equal split only if the stated cohort is adopted.'],
+    [gsFmt(sc.average_if_n, unit), 'Equal split only if the stated buyer group is adopted.'],
     [gsBounds([sc.largest_low, sc.largest_high], unit), 'Possible largest anonymous share of the selected pool.'],
   ];
   for (const [val, desc] of stats) {
@@ -1484,7 +1505,7 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
   }
   rank.append(rankInfo);
   if (rankBasis) rank.append(E('p', gsInfo(rankBasis), 'gs-note'));
-  if (sc.buyer_count_sources?.length) rank.append(recordsBlock(sc.buyer_count_sources, 'Inspect cohort source'));
+  if (sc.buyer_count_sources?.length) rank.append(recordsBlock(sc.buyer_count_sources, 'Inspect buyer group source'));
   if (!n)
     rank.append(
       E(
@@ -1576,7 +1597,7 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
             (k === 1 ? (100 / n).toFixed(1) : '0') +
             '–' +
             (100 / k).toFixed(1) +
-            '% of the hypothetical closed cohort.',
+            '% of the hypothetical closed buyer group.',
         ),
       );
     }

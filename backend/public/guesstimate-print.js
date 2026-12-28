@@ -199,7 +199,7 @@
       const cv = selectedCohort?.low ?? historical.value;
       para(
         strictC,
-        'Historical cohort reference: ' +
+        'Historical buyer group reference: ' +
           (cv != null ? format(cv) + ' unnamed counterparties; ' : '') +
           'statement period ' +
           text(cp) +
@@ -225,7 +225,7 @@
     if (s.buyer_count != null)
       para(
         g,
-        'Anonymous cohort: ' +
+        'Anonymous buyer group: ' +
           format(s.buyer_count) +
           ' · ' +
           text(s.buyer_count_basis) +
@@ -236,7 +236,7 @@
     if (q.mapping_selection?.align_periods === true || q.settings?.align_periods === true)
       para(
         g,
-        'Explicit timing assumption: the operator aligned the cohort and monetary reference despite different source periods. That alignment is not an observed historical fact.',
+        'Explicit timing assumption: the operator aligned the buyer group and monetary reference despite different source periods. That alignment is not an observed historical fact.',
       );
     const totals = group(pg, 'Scenario amounts');
     if (s.scope_kind === 'product_line')
@@ -256,7 +256,7 @@
         ...(s.buyer_count == null
           ? []
           : [
-              ['Mean, if this cohort exhausts the segment', amount(s.average_if_n, unit)],
+              ['Mean, if this buyer group exhausts the segment', amount(s.average_if_n, unit)],
               ['Largest anonymous buyer range', bounds([s.largest_low, s.largest_high], unit)],
             ]),
       ],
@@ -502,7 +502,7 @@
         holder.append(d.importNode(v.querySelector('.intel-report'), true));
         const appendices = [...v.querySelectorAll('.gs-print-document')];
         for (const a of appendices) holder.append(d.importNode(a, true));
-      } else throw Error('Open a research dossier or an intelligence dashboard before saving.');
+      } else throw Error('Open a report or an intelligence dashboard before saving.');
     } finally {
       window.dispatchEvent(new Event('afterprint'));
     }
@@ -543,17 +543,18 @@
         /* do not import cross-origin CSS */
       }
     }
-    const style = d.createElement('style');
-    style.textContent =
+    // The page's policy blocks a style element made here, so the styles go into the saved text, not the document.
+    const styles =
       css.join('\n') +
       '\n@media print {.fw-native-citation{font:8pt monospace;display:inline;padding:1pt 3pt;margin-right:3pt;border:1px solid #d3c8b0}.gs-print-document{display:block!important} html,body{height:auto!important;min-height:0!important} main{display:block!important}}';
-    d.head.append(style);
+    d.head.append(d.createComment('styles'));
     const csp = d.createElement('meta');
     csp.httpEquiv = 'Content-Security-Policy';
     csp.content =
       "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
     d.head.prepend(csp);
-    const serialize = (doc) => '<!doctype html>' + doc.documentElement.outerHTML;
+    const serialize = (doc, css = styles) =>
+      '<!doctype html>' + doc.documentElement.outerHTML.replace('<!--styles-->', () => '<style>' + css + '</style>');
     if (!split) {
       const output = serialize(d);
       if (new TextEncoder().encode(output).byteLength > 2400000)
@@ -566,17 +567,15 @@
     for (const sh of sheets) {
       const fresh = document.implementation.createHTMLDocument('DeepDive planning appendix');
       fresh.head.replaceChildren(...[...d.head.children].map((n) => fresh.importNode(n, true)));
-      const add = fresh.createElement('style');
-      add.textContent =
+      const extra =
         '@media print{.gs-print-document{break-before:auto!important;page-break-before:auto!important;display:block!important}.gs-p-ident{break-after:avoid;page-break-after:avoid}}';
-      fresh.head.append(add);
       const main = fresh.createElement('main'),
         area = fresh.createElement('article');
       area.className = 'gs-print-document';
       area.append(fresh.importNode(sh, true));
       main.append(area);
       fresh.body.append(main);
-      parts.push(serialize(fresh));
+      parts.push(serialize(fresh, styles + '\n' + extra));
     }
     if (parts.length > 6 || parts.reduce((n, x) => n + new TextEncoder().encode(x).byteLength, 0) > 2400000)
       throw Error('Report exceeds the safe PDF snapshot limit.');

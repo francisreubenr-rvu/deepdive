@@ -614,6 +614,9 @@ footer {
   justify-content: space-between;
   gap: 8px 16px;
 }
+.recent-head {
+  align-items: baseline;
+}
 .recent-head h2 {
   margin: 32px 0 8px;
 }
@@ -925,6 +928,9 @@ button.intel-citation {
   margin: 0 6px 0 4px;
   font: 13px/1.45 var(--mono);
 }
+.fw-refs .citation:last-child {
+  margin-right: 0;
+}
 button.intel-citation {
   min-height: 32px;
   padding: 4px 8px;
@@ -1211,21 +1217,6 @@ svg {
 /* Reading edition */
 .fw-edition h3 {
   margin-top: 24px;
-}
-.fw-intro {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.fw-pull {
-  display: grid;
-  gap: 4px;
-  padding: 12px 0;
-  border-block: 1.5px solid var(--ink);
-}
-.fw-pull strong {
-  font: 700 20px/1.25 var(--mono);
 }
 .fw-plate {
   min-width: 0;
@@ -1572,7 +1563,6 @@ button.intel-cell-unknown {
     grid-column: 1 / -1;
     justify-self: start;
   }
-  .fw-intro,
   .dot-row,
   .sample-count-row,
   .fw-strip-row,
@@ -1661,7 +1651,6 @@ button.intel-cell-unknown {
   .report-content,
   .content-columns,
   .viz-grid,
-  .fw-intro,
   .intel-overview {
     display: block;
   }
@@ -1692,7 +1681,6 @@ button.intel-cell-unknown {
   .quote,
   .timeline-node,
   .fw-strip-row,
-  .fw-pull,
   .intel-finding,
   .intel-source,
   .intel-reading-part,

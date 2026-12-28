@@ -488,13 +488,14 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
                 add(settingsCaption("Web search (optional)",size:17,bold:true))
                 add(settingsCaption("Web search uses Tavily when its key is saved, otherwise the search of a DeepSeek, OpenRouter, OpenAI or Anthropic key."),full:true)
             }
-            let name=settingsCaption(kind.label+(kind == .tavily ? " (optional)":""),size:15,bold:true)
+            let name=settingsCaption(kind.label,size:15,bold:true)
             name.widthAnchor.constraint(equalToConstant:140).isActive=true
             let state=settingsCaption("");prefsKeyStatus[kind]=state
             state.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
             let toggle=NSButton(title:"Add key",target:self,action:#selector(toggleKey(_:)));toggle.bezelStyle = .rounded;toggle.tag=index
             toggle.setAccessibilityLabel("Add or change the "+kind.label+" key");prefsToggle[kind]=toggle
-            add(row([name,state,toggle]),full:true)
+            // Trailing gravity keeps every Add key button on the right edge, however long the state text is.
+            let line=row([name,state]);line.addView(toggle,in:.trailing);add(line,full:true)
             let field=NSSecureTextField();field.placeholderString="Paste your "+kind.label+" API key";field.setAccessibilityLabel("New "+kind.label+" API key");field.cell?.usesSingleLineMode=true;field.font = .monospacedSystemFont(ofSize:13,weight:.regular);prefsKeys[kind]=field
             let save=NSButton(title:"Save "+kind.label+" key",target:self,action:#selector(saveOneKey(_:)));save.bezelStyle = .rounded;save.tag=index
             let remove=NSButton(title:"Remove key…",target:self,action:#selector(removeKey(_:)));remove.bezelStyle = .rounded;remove.tag=index;remove.hasDestructiveAction=true

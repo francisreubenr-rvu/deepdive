@@ -141,7 +141,7 @@ async function evidencePage(serial) {
   root.append(metrics);
   const searchSection = group(
     'Search research memory',
-    'Find a company, claim or source across all saved competitor dossiers.',
+    'Find a company, claim or source across all saved company reports.',
   );
   const search = E('input');
   search.placeholder = 'e.g. Arcfront revenue';
@@ -217,7 +217,7 @@ async function evidencePage(serial) {
   inspector.append(select);
   root.append(inspector);
   if (!evidenceReport) {
-    inspector.append(hint('No competitor dossiers yet.'));
+    inspector.append(hint('No company reports yet.'));
     return root;
   }
   const report = await api('/api/evidence/report/' + evidenceReport);
@@ -560,7 +560,7 @@ async function providerChoices() {
       result.textContent = 'Testing without spending tokens…';
       try {
         const r = await api('/api/providers/test', { id: p.id });
-        result.textContent = r.ok ? r.reason : r.reason + ' ' + TEST_NEXT;
+        result.textContent = testWords(r);
         if (!r.ok) result.className = 'test-result error-text';
         models.replaceChildren(
           ...r.models.map((m) => {
@@ -643,7 +643,7 @@ async function providersPage() {
     if (!x.available && x.command) extra.push(E('pre', x.command, 'synth-preview'));
     const tavily = x.name === 'Tavily key';
     status(
-      tavily ? 'Tavily (optional)' : x.name,
+      tavily ? 'Tavily' : x.name,
       x.available,
       tavily ? (x.available ? 'Key saved' : 'No key') : x.available ? 'Detected' : 'Not detected',
       x.guide,
@@ -658,10 +658,7 @@ async function providersPage() {
     s.append(a);
   }
   root.append(await providerChoices(), s);
-  const methods = group(
-    'Specialist pipelines',
-    'The competitor skill, lead-magnet extraction, market sizing and technical research have separate prompts and structural validators.',
-  );
+  const methods = group('Kinds of research', 'Each kind asks its own questions and has its own report layout.');
   for (const p of cfg.pipelines || [])
     methods.append(
       append(
@@ -681,7 +678,7 @@ async function providersPage() {
   root.append(
     methods,
     notice(
-      'Source-access limitations and unknown financial fields remain visible. Structural validation is not factual certification.',
+      'Reports show which pages could not be read and which figures are unknown. A finished report is not proof that every claim in it is true.',
     ),
   );
   return root;
@@ -756,7 +753,7 @@ function renderSpecial(d, j) {
   for (const g of d.gaps || []) gap.append(E('p', g));
   content.append(gap);
   const sources = E('section');
-  sources.append(E('h2', 'Source ledger'));
+  sources.append(E('h2', 'Sources'));
   for (const x of d.sources || []) {
     const row = E('article', null, 'entry source');
     row.id = 'special-source-' + x.id;

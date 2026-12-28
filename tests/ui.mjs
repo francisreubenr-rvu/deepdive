@@ -107,7 +107,7 @@ const folder = new URL('../backend/public/', import.meta.url);
 const code = ['app.js', 'workspace.js'].map((f) => fs.readFileSync(new URL(f, folder), 'utf8')).join('\n');
 vm.runInContext(
   code +
-    '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress, quote: fwQuote, plain: plainWords };',
+    '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress, quote: fwQuote, plain: plainWords, facts: factsTable, setup: renderSetup, brief: fwResearchEdition };',
   context,
 );
 context.t.pageSerial = vm.runInContext('wsSerial', context);
@@ -149,5 +149,75 @@ assert.equal(marks({ ...quoted, check: 'quotation', state: 'unknown' }), 0);
 assert.doesNotMatch(context.t.plain('Research validation or local engine error: KeyError'), /KeyError/);
 assert.equal(context.t.plain('Last problem: ValueError: bad shape'), 'Last problem: bad shape');
 
-console.log('PASS claim checks name the providers in the consent, and old runs still show');
+// Companies with nothing found share one closing row, and every stated reason is still there.
+const company = (name, fact) => ({ name, facts: { revenue: fact }, positioning_terms: [] });
+const table = context.t.facts([
+  company('Acme', { state: 'verified', value: '$12 million', evidence_ids: [] }),
+  company('Bolt', { state: 'unknown', reason: 'Bolt publishes no figure.', evidence_ids: [] }),
+  company('Core', { state: 'unknown', reason: 'Core is private.', evidence_ids: [] }),
+]);
+const field = (label) =>
+  table.all.find((x) => x.tag === 'details' && x.kids.some((k) => k.tag === 'summary' && k.textContent === label));
+const rows = field('Revenue').all.filter((x) => x.tag === 'tr');
+assert.equal(rows.length, 3, 'Heading, the known company and one closing row');
+assert.match(rows[2].textContent, /Bolt, Core/);
+const why = rows[2].all.find((x) => x.tag === 'details');
+assert.ok(!why.open, 'The reasons start closed');
+assert.match(why.textContent, /Bolt publishes no figure\..*Core is private\./);
+assert.equal(field('Revenue').open, true);
+assert.equal(field('LinkedIn').open, false, 'A field nothing is known about stays closed');
+
+// First run: a provider that works with one key is listed and preselected first.
+const setup = (tavily) => {
+  const provider = (id, search) => ({ id, label: id, search, key_url: 'https://example.com/' + id });
+  context.t.setup({ providers: [provider('first', false), provider('second', true)], tavily });
+  return page['#setup-sheet'];
+};
+const radios = (box) => box.all.filter((x) => x.name === 'setup-provider');
+let box = setup(false);
+assert.deepEqual(
+  radios(box).map((x) => [x.value, x.checked]),
+  [
+    ['second', true],
+    ['first', false],
+  ],
+);
+assert.match(box.textContent, /Two keys/);
+assert.doesNotMatch(box.textContent, /needs one AI provider key/);
+// With Tavily saved every provider needs one more key, so the saved order stays.
+box = setup(true);
+assert.deepEqual(
+  radios(box).map((x) => x.value),
+  ['first', 'second'],
+);
+assert.doesNotMatch(box.textContent, /Two keys/);
+
+// Saved phrases join with one stop, and a period is its own muted phrase.
+const body = new El();
+context.t.brief(
+  {
+    status: 'partial',
+    scope: { company: 'Acme', offer: 'Robots.', buyer: 'plants', geo: 'global.' },
+    evidence: [],
+    peers: [],
+    keywords: [],
+    signature_concepts: [],
+    tofu_themes: [{ title: 'Why.', buyer_problem: 'Teams stall.', repeatable_format: 'A teardown.', CTA: 'Try it.' }],
+    target: {
+      name: 'Acme',
+      positioning_terms: [],
+      facts: { headcount: { state: 'verified', value: '80 employees.', period: 'at Series C', evidence_ids: [] } },
+    },
+  },
+  body,
+);
+assert.doesNotMatch(body.textContent, /\.\.|\.:/);
+assert.match(body.textContent, /80 employees\. Period: at Series C/);
+assert.ok(body.all.some((x) => x.className?.includes('fw-period') && x.textContent.trim() === 'Period: at Series C'));
+assert.ok(
+  body.textContent.indexOf('What you can say') < body.textContent.indexOf('Who this research is for'),
+  'Checked facts come first',
+);
+
+console.log('PASS consent names the providers, old runs show, and first run, comparison and brief read right');
 process.exit(0);

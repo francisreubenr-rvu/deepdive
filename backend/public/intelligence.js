@@ -894,7 +894,7 @@ function intelReport(pack, origin) {
     'Observed',
     'Metadata',
     'Leads',
-    'Known origin families',
+    'Known original sources',
   ]) {
     const t = E('th', val);
     t.scope = 'col';
@@ -933,9 +933,9 @@ function intelReport(pack, origin) {
     const summaryRows = E('dl', null, 'intel-receipt');
     for (const [k, label] of [
       ['observed_records', 'Observed records'],
-      ['canonical_documents', 'Canonical documents'],
-      ['known_families', 'Known origin families'],
-      ['known_observed_families', 'Known families with observed material'],
+      ['canonical_documents', 'Different pages'],
+      ['known_families', 'Known original sources'],
+      ['known_observed_families', 'Known originals with observed material'],
       ['unknown_observed_records', 'Observed records with unknown origin'],
       ['unknown_origin_records', 'Unclassified origins'],
       ['independently_verified_pairs', 'Independently verified pairs'],
