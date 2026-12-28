@@ -21,7 +21,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote, unquote_plus, urljoin, urlsplit, urlunsplit
 
 BOT = "DeepDiveMonitor"
-BODY_LIMIT, ROBOTS_LIMIT = 768 * 1024, 128 * 1024
+# Company home pages of 1 to 2 MB are common.
+BODY_LIMIT, ROBOTS_LIMIT = 3 * 1024 * 1024, 128 * 1024
 PUBLIC_FIELDS = (
     "id url label interval_hours state last_checked_at last_success_at next_due_at "
     "changed_at previous_success_at excerpt previous_excerpt change_summary error"
@@ -232,10 +233,10 @@ def _read(url, limit, deadline):
                     raise MonitorError("Only public HTML or plain-text pages are supported.")
                 length = headers.get("Content-Length")
                 if length is not None and (not length.isdecimal() or len(length) > 12 or int(length) > limit):
-                    raise MonitorError("Page exceeds the monitor size limit.")
+                    raise MonitorError("The page is larger than DeepDive opens (3 MB).")
                 body = response.read(limit + 1)
                 if len(body) > limit:
-                    raise MonitorError("Page exceeds the monitor size limit.")
+                    raise MonitorError("The page is larger than DeepDive opens (3 MB).")
                 return code, headers, body
         finally:
             timer.cancel()

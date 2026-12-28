@@ -34,7 +34,7 @@ class Step:
 
 # The report is read by someone who never sees this request.
 READER = (
-    'Write for a reader who has not seen this request: never mention a packet, a dossier, metadata, a source ID or '
+    'Write for a reader who has not seen this request: never mention a packet, a dossier, a ledger, metadata, a source ID or '
     'these instructions in any sentence. Say "the pages collected" or name the publication. When a fact is missing, '
     'say so in one short sentence. '
 )

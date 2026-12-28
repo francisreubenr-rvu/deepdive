@@ -9,6 +9,7 @@ This compares text. It cannot tell whether the page itself is right, or whether 
 was read in the sense its author meant, so people still need to open the source.
 """
 
+import datetime as dt
 import re
 import unicodedata
 from decimal import Decimal
@@ -518,6 +519,40 @@ def check_competitor(doc, packet, as_of):
     return gaps
 
 
+_UNIT = re.compile(r"(?:USD|EUR|CAD|AUD|GBP|INR|JPY)(?:/(?:month|year))?|labs|data_partners|environments|days|other")
+
+
+def _past_date(text, as_of):
+    """Whether text is a real YYYY, YYYY-MM or YYYY-MM-DD that has ended by the report's date."""
+    if not isinstance(text, str) or not re.fullmatch(r"\d{4}(?:-\d\d(?:-\d\d)?)?", text):
+        return False
+    try:
+        dt.date.fromisoformat(text + "-01-01"[len(text) - 4 :])
+    except ValueError:
+        return False
+    return text <= as_of if len(text) == 10 else text < as_of[: len(text)]
+
+
+def _optional_details(row, as_of):
+    """Drop optional details in a form the report does not accept. The statement and its quotation stay as they are."""
+    for key in ("measure_at", "statement_at", "recorded_at"):
+        if row.get(key) is not None and not _past_date(row[key], as_of):
+            row.pop(key)
+    period = row.get("period")
+    if "period" in row and (
+        not isinstance(period, str)
+        or not period.strip()
+        or re.fullmatch(r"\d{4}(?:-\d\d(?:-\d\d)?)?", period)
+        and not _past_date(period, as_of)
+    ):
+        row.pop("period")
+    if "measurement_version" in row and not _UNIT.fullmatch(str(row.get("unit"))):
+        for key in ("measurement_version", "scope_kind", "period_kind", "amount_low", "amount_high"):
+            row.pop(key, None)
+    if "unit" in row and not (isinstance(row["unit"], str) and row["unit"].strip()):
+        row.pop("unit")
+
+
 def _commercial(row, company, pages, names, as_of):
     relevant = [p for p in pages if about(company.get("name"), company.get("official_domain"), p)]
     why, hit = check_quote(row.get("quote"), relevant)
@@ -536,6 +571,7 @@ def _commercial(row, company, pages, names, as_of):
             row.pop(key)
             if key == "measure_at":
                 row.pop("parent_observation_id", None)
+    _optional_details(row, as_of)
     return True
 
 

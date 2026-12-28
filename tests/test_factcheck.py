@@ -222,6 +222,27 @@ class RestOfTheReport(unittest.TestCase):
         self.assertEqual([r['id'] for r in out['target']['commercial_observations']], ['C1'])
         self.assertIn('raised $20 million', out['evidence'][0]['observation'])
 
+    def test_a_badly_formed_optional_detail_does_not_cost_the_report(self):
+        row = {
+            'id': 'C1',
+            'field': 'funding',
+            'source_ids': ['E1'],
+            'text': 'Acme raised $20 million.',
+            'quote': 'The company raised $20 million in Series B funding',
+        }
+        bad = {'statement_at': 'Jun 2025', 'recorded_at': '2025-02-30', 'measurement_version': 1, 'unit': 'dollars'}
+        out = bind(dossier(commercial_observations=[{**row, **bad}]))['target']['commercial_observations'][0]
+        self.assertEqual(out['text'], row['text'])
+        for key in ('statement_at', 'recorded_at', 'measurement_version'):
+            self.assertNotIn(key, out)
+        past = d.factcheck._past_date
+        self.assertTrue(
+            past('2025', '2026-07-14') and past('2026-06', '2026-07-14') and past('2026-07-14', '2026-07-14')
+        )
+        self.assertFalse(
+            past('2026', '2026-07-14') or past('2026-07', '2026-07-14') or past('2026-07-15', '2026-07-14')
+        )
+
     def test_a_wrong_source_note_is_disclosed_not_hidden(self):
         doc = dossier()
         doc['evidence'][0]['observation'] = 'Acme reported $900 million.'
