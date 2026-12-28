@@ -247,9 +247,9 @@ async function changeReportPanel() {
       safeLink(x.url, 'Open source'),
       E('p', x.summary),
       E('strong', 'Before'),
-      E('p', x.before || '—'),
+      E('p', x.before || 'Not recorded'),
       E('strong', 'After'),
-      E('p', x.after || '—'),
+      E('p', x.after || 'Not recorded'),
     );
     for (const c of x.claims || [])
       s.append(
@@ -336,17 +336,14 @@ function timelineCard(title, desc, events) {
     return card;
   }
   const list = E('ol', null, 'timeline-list');
-  for (const [i, x] of events.entries()) {
-    const row = E('li', null, 'timeline-node timeline-tone-' + (i % 4)),
-      mark = E('span', null, 'timeline-symbol');
-    mark.setAttribute('aria-hidden', 'true');
-    for (let j = 0; j < 3; j++) mark.append(E('i'));
-    const inner = E('div', null, 'timeline-info');
+  for (const x of events) {
+    const row = E('li', null, 'timeline-node'),
+      inner = E('div', null, 'timeline-info');
     inner.append(E('span', x.date, 'timeline-date'), E('h3', x.title), E('p', x.detail || ''));
     for (const l of x.links || []) {
       if (l.url) inner.append(safeLink(l.url, l.label || 'Source'));
     }
-    row.append(mark, inner);
+    row.append(inner);
     list.append(row);
   }
   card.append(list);

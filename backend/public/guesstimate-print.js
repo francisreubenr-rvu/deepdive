@@ -546,7 +546,7 @@
     const style = d.createElement('style');
     style.textContent =
       css.join('\n') +
-      '\n@media print {.fw-native-citation{font:8pt monospace;display:inline;padding:1pt 3pt;margin-right:3pt;border:1px solid #b4c1b5}.gs-print-document{display:block!important} html,body{height:auto!important;min-height:0!important} main{display:block!important}}';
+      '\n@media print {.fw-native-citation{font:8pt monospace;display:inline;padding:1pt 3pt;margin-right:3pt;border:1px solid #d3c8b0}.gs-print-document{display:block!important} html,body{height:auto!important;min-height:0!important} main{display:block!important}}';
     d.head.append(style);
     const csp = d.createElement('meta');
     csp.httpEquiv = 'Content-Security-Policy';

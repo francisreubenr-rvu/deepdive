@@ -32,7 +32,10 @@ function safeLink(url, label) {
 }
 function view(name) {
   document.querySelectorAll('.view').forEach((v) => (v.hidden = v.id !== name));
-  document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('active', n.dataset.view === name));
+  document.querySelectorAll('.nav').forEach((n) => {
+    n.classList.toggle('active', n.dataset.view === name);
+    n.dataset.view === name ? n.setAttribute('aria-current', 'page') : n.removeAttribute('aria-current');
+  });
   window.scrollTo(0, 0);
   if (name === 'history') historyList();
   if (name === 'new') {
@@ -41,6 +44,13 @@ function view(name) {
     if (typeof refreshChangeHome === 'function') refreshChangeHome();
   }
   if (name === 'method' && typeof workspaceLoad === 'function') workspaceLoad();
+}
+// A Python exception name is never the message: say what happened in words.
+function plainWords(text) {
+  const t = String(text || '');
+  if (/(local engine error|Local operation failed|Local storage unavailable): \w+$/.test(t))
+    return 'DeepDive hit an internal error and could not finish this step.';
+  return t.replace(/\bKeyError: /g, 'a missing field ').replace(/\b[A-Z]\w*(Error|Exception): /g, '');
 }
 async function api(path, body) {
   const req = async () =>
@@ -64,7 +74,7 @@ async function api(path, body) {
     r = await req();
     data = await r.json();
   }
-  if (!r.ok) throw Error(data.error || 'Request failed');
+  if (!r.ok) throw Error(plainWords(data.error || 'Request failed'));
   return data;
 }
 document.addEventListener('click', (e) => {
@@ -75,27 +85,18 @@ $('.brand').onclick = (e) => {
   e.preventDefault();
   view('new');
 };
-let ddBrief = [];
-function ddRenderBrief() {
-  const root = $('#dd-messages');
-  root.replaceChildren();
-  ddBrief.forEach((m, i) => {
-    const row = E('div', null, 'dd-bubble');
-    row.append(
-      E('p', m),
-      buttonDd('Remove', () => {
-        ddBrief.splice(i, 1);
-        ddRenderBrief();
-        $('#usage').checked = false;
-      }),
-    );
-    root.append(row);
-  });
-  if (ddBrief.length) root.append(E('p', 'Added to the next research request.', 'meta'));
-  $('#dd-char').textContent =
-    ddBrief.join('\n').length +
-    ($('#dd-message').value ? $('#dd-message').value.length + 1 : 0) +
-    ' / 5,000 characters';
+function pipelineValue() {
+  return document.querySelector('input[name="kind"]:checked')?.value || 'competitor';
+}
+function setPipeline(kind) {
+  const radio = document.querySelector('input[name="kind"][value="' + kind + '"]');
+  if (radio) radio.checked = true;
+  showPipeline();
+}
+function showPipeline() {
+  const kind = pipelineValue();
+  $('#company-label').textContent = kind === 'competitor' ? 'Company' : 'Company, market or technical topic';
+  $('#company').placeholder = kind === 'technical' ? 'e.g. macOS on-device speech engines' : 'e.g. Arcfront';
 }
 function buttonDd(t, fn) {
   const b = E('button', t, 'sample');
@@ -103,28 +104,20 @@ function buttonDd(t, fn) {
   b.onclick = fn;
   return b;
 }
-$('#dd-add').onclick = () => {
-  const m = $('#dd-message').value.trim();
-  if (!m) return;
-  if ([...ddBrief, m].join('\n').length > 5000) {
-    $('#form-message').textContent = 'Your combined brief must be under 5,000 characters.';
-    return;
-  }
-  ddBrief.push(m);
-  $('#dd-message').value = '';
-  $('#usage').checked = false;
-  ddRenderBrief();
-};
 $('#dd-message').oninput = () => {
   $('#usage').checked = false;
-  ddRenderBrief();
+  $('#dd-char').textContent = $('#dd-message').value.length.toLocaleString('en-US') + ' / 5,000 characters';
 };
-['dd-search', 'dd-free', 'company', 'website', 'market', 'source-urls', 'pipeline'].forEach((id) =>
+$('#pipeline').onchange = () => {
+  $('#usage').checked = false;
+  showPipeline();
+};
+['dd-search', 'dd-free', 'company', 'website', 'market', 'source-urls', 'research-request-cap'].forEach((id) =>
   $('#' + id).addEventListener('input', () => {
     $('#usage').checked = false;
   }),
 );
-['dd-search', 'research-request-cap'].forEach((id) => $('#' + id).addEventListener('input', showRoute));
+['dd-search', 'research-request-cap', 'dd-free'].forEach((id) => $('#' + id).addEventListener('input', showRoute));
 
 let providerSettings = null;
 // The providers a run would use, in order, named as the person knows them.
@@ -151,36 +144,136 @@ function consentWords(s, calls, searches) {
     (search ? '' : ' No web search is available, so only the official website and the pages I list are read.')
   );
 }
+function providerStep(position, name, model) {
+  return append(E('li'), E('span', position, 'step-number'), E('strong', name), model ? E('code', model) : null);
+}
 function showRoute() {
   const s = providerSettings;
   if (!s) return;
-  const steps = [...(s.use_free ? ['free OpenCode models (writing only)'] : []), ...routeNames(s)];
-  const search = searchName(s);
-  $('#run-route').textContent = steps.length
-    ? 'This run uses, in order: ' +
-      steps.join(', then ') +
-      '. Web search: ' +
-      (search ? (search === 'Tavily' ? 'Tavily' : search + "'s own search") : 'none') +
-      '.'
-    : 'No provider is ready. Add a key in Settings, or turn on free models in Workspace, Engines & method.';
+  const ready = routeNames(s).length > 0 || !!s.use_free;
+  $('#run-panel').hidden = !ready;
+  $('#setup-sheet').hidden = ready;
+  // A disabled submit button also stops the Return key from submitting the form.
+  $('#research-submit').disabled = !ready;
+  if (!ready) return renderSetup(s);
+  const steps = [
+    ...(s.use_free ? [['Free OpenCode models', 'writing only']] : []),
+    ...s.providers.filter((p) => p.enabled && p.key_present).map((p) => [p.label, p.model]),
+  ];
+  const list = E('ol', null, 'route-list');
+  steps.forEach(([name, model], i) => list.append(providerStep(i + 1, name, model)));
+  const facts = E('dl', null, 'run-facts');
+  const fact = (k, v) => facts.append(append(E('div'), E('dt', k), E('dd', v)));
+  fact('Web search', searchName(s) || 'None');
+  fact(
+    'Limits',
+    'Up to ' +
+      $('#research-request-cap').value +
+      ' AI calls, ' +
+      $('#dd-search').value +
+      ' searches' +
+      (s.use_free ? ', ' + $('#dd-free').value + ' free attempts' : ''),
+  );
+  $('#run-route').replaceChildren(
+    list,
+    facts,
+    buttonDd('Change providers or order', () => openTab('providers')),
+  );
   $('#data-use').hidden = !s.use_free;
   $('#consent-text').textContent = consentWords(s, $('#research-request-cap').value, $('#dd-search').value);
+}
+const TEST_NEXT =
+  'Check the key on the provider’s page, save it again in Settings, then quit and reopen DeepDive and test once more.';
+// First run: no provider can be used yet, so the run sheet gives the steps to get one.
+function renderSetup(s) {
+  const box = $('#setup-sheet');
+  const chosen = box.querySelector('input:checked')?.value || s.providers[0]?.id;
+  box.replaceChildren(E('h2', 'Set up a provider'), E('p', 'DeepDive needs one AI provider key before it can run.'));
+  if (s.providers.some((p) => p.key_present))
+    box.append(
+      append(
+        E('p', 'A key is saved, but that provider is switched off. ', 'notice'),
+        buttonDd('Turn it on in Providers', () => openTab('providers')),
+      ),
+    );
+  const steps = E('ol', null, 'setup-steps');
+  const step = (title, ...nodes) => {
+    const li = append(E('li'), E('h3', title), ...nodes);
+    steps.append(li);
+  };
+  const choices = E('fieldset', null, 'setup-choices');
+  choices.append(E('legend', 'Provider'));
+  for (const p of s.providers) {
+    const radio = E('input');
+    radio.type = 'radio';
+    radio.name = 'setup-provider';
+    radio.value = p.id;
+    radio.checked = p.id === chosen;
+    const label = append(
+      E('label'),
+      radio,
+      append(
+        E('span'),
+        E('strong', p.label),
+        E('span', p.search ? 'Can search the web itself.' : 'Needs a Tavily key to search the web.', 'meta'),
+      ),
+    );
+    const page = safeLink(p.key_url, 'Get a key');
+    page.setAttribute('aria-label', 'Get a key from ' + p.label);
+    choices.append(append(E('div'), label, page));
+  }
+  step('Choose a provider and get a key', choices);
+  const native = !!window.webkit?.messageHandlers?.native;
+  const settings = E('a', 'Open Settings', 'primary');
+  settings.href = '/settings';
+  step(
+    'Save the key in Settings',
+    E(
+      'p',
+      (native ? '' : 'Open Settings from the DeepDive menu. ') +
+        'Keys are typed only in that window, never on this page. Tavily is optional and searches the web when its key is saved.',
+    ),
+    native ? settings : null,
+  );
+  step('Quit DeepDive and open it again', E('p', 'A saved key is read when DeepDive starts.'));
+  const result = E('p', '', 'test-result');
+  result.setAttribute('role', 'status');
+  const test = E('button', 'Test key', 'secondary');
+  test.type = 'button';
+  test.onclick = async () => {
+    const id = box.querySelector('input:checked')?.value;
+    test.disabled = true;
+    result.textContent = 'Testing without spending tokens…';
+    try {
+      const r = await api('/api/providers/test', { id });
+      result.textContent = r.ok ? r.reason : r.reason + ' ' + TEST_NEXT;
+      result.className = 'test-result ' + (r.ok ? '' : 'error-text');
+      if (r.ok) await loadRoute();
+    } catch (e) {
+      result.textContent = e.message + ' ' + TEST_NEXT;
+      result.className = 'test-result error-text';
+    } finally {
+      test.disabled = false;
+    }
+  };
+  step('Test it', test, result);
+  box.append(steps);
 }
 async function loadRoute() {
   providerSettings = await api('/api/providers');
   showRoute();
-  updateEngine();
 }
 $('#research').onsubmit = async (e) => {
   e.preventDefault();
   $('#form-message').textContent = '';
-  const b = e.submitter;
+  const b = $('#research-submit');
+  if (b.disabled) return;
   b.disabled = true;
   try {
-    const brief = [...ddBrief, $('#dd-message').value.trim()].filter(Boolean).join('\n');
-    if (brief.length > 5000) throw Error('Combined brief must be under 5,000 characters.');
+    const brief = $('#dd-message').value.trim();
+    if (brief.length > 5000) throw Error('The brief must be 5,000 characters or fewer.');
     const j = await api('/api/runs', {
-      kind: $('#pipeline').value,
+      kind: pipelineValue(),
       provider: 'deepdive',
       company: $('#company').value,
       website: $('#website').value,
@@ -226,6 +319,16 @@ function openJob(j) {
     }
   }, 1800);
 }
+function nextStep(j) {
+  if (j.state === 'clarification')
+    return 'Add the official website or the market under “Website, market, pages”, then run again.';
+  if (j.state === 'cancelled') return 'Nothing more will be sent. Start another run when you are ready.';
+  if (j.state === 'interrupted') return 'Start the run again. DeepDive never restarts one by itself.';
+  if (j.state !== 'failed') return '';
+  return /key|credit|rate limit|allowance|provider|Settings/i.test(j.detail || '')
+    ? 'Test your provider in Workspace, Providers, then start the run again.'
+    : 'Start the run again. If it stops the same way, test your provider in Workspace, Providers.';
+}
 async function showJob(j) {
   if (current && current.id !== j.id) return;
   current = j;
@@ -233,15 +336,20 @@ async function showJob(j) {
   $('.working').dataset.state = j.state;
   $('#job-name').textContent = j.company;
   $('#job-stage').textContent = j.stage;
-  $('#job-detail').textContent = j.detail || '';
-  $('#job-model').textContent = j.model
-    ? j.model +
-      ' · ' +
-      (j.effort === 'low' ? 'Light' : j.effort || 'Ultra') +
-      ' · ' +
-      (j.searches || 0) +
-      ' search operations reported'
-    : 'Preparing';
+  $('#job-detail').textContent = plainWords(j.detail);
+  const next = nextStep(j);
+  $('#job-next').textContent = next;
+  $('#job-next').hidden = !next;
+  const routes = Array.isArray(j.routes) ? j.routes : [];
+  const last = routes[routes.length - 1];
+  $('#job-model').textContent = [last?.provider, j.model, j.effort === 'low' ? 'Light' : j.effort]
+    .filter(Boolean)
+    .join(' · ');
+  const log = $('#job-log');
+  log.replaceChildren(
+    ...routes.slice(-6).map((r) => E('li', [r.provider, r.model, r.purpose, r.state].filter(Boolean).join(' · '))),
+  );
+  $('#job-log-title').hidden = !routes.length;
   const live = ['queued', 'running'].includes(j.state);
   $('#cancel').hidden = !live;
   $('#retry').hidden = live;
@@ -285,69 +393,49 @@ function unreadPages(j) {
     );
   $('#report-body').append(box);
 }
+const KIND_NAMES = {
+  competitor: 'Company',
+  lead_magnets: 'Lead magnets',
+  market_sizing: 'Market size',
+  technical: 'Technical',
+  verification: 'Claim check',
+  strategy: 'Strategy',
+};
+const STATE_NAMES = {
+  queued: 'Queued',
+  running: 'Running',
+  failed: 'Stopped by a failure',
+  cancelled: 'Stopped by you',
+  clarification: 'Needs more detail',
+  interrupted: 'Interrupted',
+};
 function jobRow(j) {
-  const btn = E('button', j.state === 'ready' ? 'View report' : 'View status', 'secondary');
+  const ready = j.state === 'ready';
+  const btn = E('button', ready ? 'View report' : 'View status', 'secondary');
+  btn.type = 'button';
   btn.onclick = () => openJob(j);
-  const label =
-    j.state === 'ready'
-      ? j.report_status === 'partial'
-        ? 'Partial evidence · Report ready'
-        : 'Report ready'
-      : j.stage;
+  const partial = ready && j.report_status === 'partial';
+  const state = ready ? (partial ? 'Partial evidence' : 'Ready') : STATE_NAMES[j.state] || j.stage;
+  const kind = (KIND_NAMES[j.kind || 'competitor'] || j.kind) + (j.source === 'dot-research' ? ', Dot research' : '');
   return append(
-    E('div', null, 'list-row'),
-    append(
-      E('div'),
-      E('h3', j.company),
-      E(
-        'p',
-        label +
-          ' · ' +
-          (j.source === 'dot-research' ? 'Dot research · ' : '') +
-          new Date(j.created).toLocaleDateString(),
-      ),
-    ),
+    E('li', null, 'list-row'),
+    E('strong', j.company),
+    E('span', kind, 'row-kind'),
+    E('span', new Date(j.created).toLocaleDateString(), 'row-date'),
+    E('span', state, 'row-state ' + (ready && !partial ? '' : 'partial')),
     btn,
   );
 }
 async function homeReports() {
-  const box = $('#home-reports'),
-    bars = $('#library-bars');
-  if (!box || !bars) return;
+  const box = $('#home-reports');
+  if (!box) return;
   try {
-    const all = (await api('/api/runs')).filter((j) => j.state === 'ready' && (!j.kind || j.kind === 'competitor'));
-    box.replaceChildren();
-    bars.replaceChildren();
-    $('#library-total').textContent = all.length;
-    $('#library-desc').textContent = all.length === 1 ? 'Saved competitor dossier' : 'Saved competitor dossiers';
-    for (const j of all.slice(0, 3)) box.append(jobRow(j));
-    if (!all.length) {
-      box.append(E('p', 'Completed reports will appear here.', 'meta'));
-      bars.append(E('p', 'Start a research run to populate this chart.', 'meta'));
-      return;
-    }
-    const recent = all.slice(0, 5);
-    const results = await Promise.allSettled(recent.map((j) => api('/api/runs/' + j.id + '/dossier.json')));
-    const counts = results.map((r, i) => ({
-      job: recent[i],
-      value: r.status === 'fulfilled' && Array.isArray(r.value.evidence) ? r.value.evidence.length : null,
-    }));
-    const max = Math.max(1, ...counts.map((x) => x.value || 0));
-    for (const d of counts) {
-      const row = E('button', null, 'library-bar');
-      row.type = 'button';
-      row.onclick = () => openJob(d.job);
-      const tag = E('span', d.job.company, 'library-label');
-      const graph = svg(186, 23, d.job.company + ': ' + (d.value ?? 'Unknown') + ' evidence records');
-      graph.append(rect(0, 8, 172, 10, '#e5e9e4', 3));
-      if (d.value !== null) isoBar(graph, 0, 8, (172 * d.value) / max, 10, ['#44765c', '#6d9c7d', '#315e45']);
-      row.append(tag, graph, E('strong', d.value ?? '—'));
-      bars.append(row);
-    }
+    const all = (await api('/api/runs')).filter((j) => j.state === 'ready');
+    box.replaceChildren(...all.slice(0, 4).map(jobRow));
+    $('#recent').hidden = !all.length;
   } catch (e) {
-    box.replaceChildren(E('p', 'Report library unavailable.', 'meta'));
-    bars.replaceChildren(E('p', 'Could not load saved reports.', 'meta'));
-    $('#library-desc').textContent = 'Report library unavailable';
+    box.replaceChildren(E('li', 'Saved reports could not be read. Quit and reopen DeepDive.', 'error-text'));
+    $('#recent').hidden = false;
   }
 }
 async function historyList() {
@@ -360,14 +448,26 @@ async function historyList() {
       list.replaceChildren();
       const q = input.value.trim().toLowerCase();
       const found = jobs.filter((j) => j.company.toLowerCase().includes(q));
-      $('#report-count').textContent = found.length + ' matching runs';
-      for (const j of found) list.append(jobRow(j));
-      if (!found.length) list.append(E('p', 'No matching reports.', 'meta'));
+      $('#report-count').textContent = found.length + (found.length === 1 ? ' run' : ' runs');
+      if (found.length) {
+        const rows = E('ul', null, 'report-list');
+        rows.append(...found.map(jobRow));
+        list.append(rows);
+      } else
+        list.append(
+          E(
+            'p',
+            jobs.length
+              ? 'No report matches that search. Clear it to see every run.'
+              : 'No reports yet. Start your first one from Research.',
+            'empty',
+          ),
+        );
     };
     input.oninput = draw;
     draw();
   } catch (e) {
-    list.append(E('p', e.message));
+    list.append(E('p', e.message + ' Quit and reopen DeepDive, then try again.', 'error-text'));
   }
 }
 function fwSourceLocator(r) {
@@ -388,6 +488,26 @@ function fwRef(id, r, prefix = 'source-') {
   a.title = [r?.title || r?.publisher || id, at].filter(Boolean).join(' · ');
   a.setAttribute('aria-label', 'Read source ' + id + (at ? ' at ' + at : ''));
   return a;
+}
+// Only a quotation that code found on the cited page is highlighted. Reports without that record are not.
+function fwQuote(fact) {
+  if (!fact?.quote || fact.state === 'unknown') return null;
+  const checked = fact.check === 'quotation';
+  const box = E('span', null, 'quote');
+  box.append(
+    E('span', checked ? 'Found on the cited page' : 'Quoted from the source, not checked', 'quote-label'),
+    E(checked ? 'mark' : 'span', '“' + fact.quote + '”'),
+  );
+  return box;
+}
+function fwOriginal(fact) {
+  const id = (fact.evidence_ids || [])[0];
+  const source = (reportData?.evidence || []).find((r) => r.id === id);
+  return source ? safeLink(source.citation_url || source.url, 'Open the source page') : null;
+}
+function sentence(text) {
+  const t = String(text || '').replaceAll('_', ' ');
+  return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
 }
 function cites(item) {
   const box = E('span');
@@ -414,56 +534,27 @@ function S(tag, attrs = {}, text) {
 function svg(w, h, label) {
   return S('svg', {
     viewBox: '0 0 ' + w + ' ' + h,
+    width: w,
+    height: h,
     role: 'img',
     'aria-label': label,
     preserveAspectRatio: 'xMidYMid meet',
   });
 }
-function rect(x, y, w, h, fill, rx = 0) {
-  return S('rect', { x, y, width: w, height: h, fill, rx });
+// Colour comes from the stylesheet, where each class also differs by outline so charts read without it.
+function rect(x, y, width, height, cls) {
+  return S('rect', { x, y, width, height, class: cls });
 }
-function txt(x, y, t, fill = '#64665f', size = 12, anchor = 'start') {
-  return S(
-    'text',
-    { x, y, fill, 'font-size': size, 'text-anchor': anchor, 'font-family': 'Arial, sans-serif' },
-    String(t),
-  );
+function txt(x, y, t, anchor = 'start') {
+  return S('text', { x, y, 'font-size': 13, 'text-anchor': anchor, class: 'chart-text' }, String(t));
 }
-function poly(points, fill, stroke = 'none', width = 1) {
-  return S('polygon', {
-    points: points.map((p) => p.join(',')).join(' '),
-    fill,
-    stroke,
-    'stroke-width': width,
-    'stroke-linejoin': 'round',
-  });
+function poly(points, cls) {
+  return S('polygon', { points: points.map((p) => p.join(',')).join(' '), class: cls });
 }
-// Length is the front face, scaled directly to measured counts. Extrusion is decorative and constant.
-function isoBar(g, x, y, w, h, colors) {
+// Length is scaled directly to measured counts.
+function chartBar(g, x, y, w, h, cls) {
   if (!Number.isFinite(w) || w <= 0) return;
-  const dx = Math.min(5, Math.max(1, w * 0.3)),
-    dy = Math.min(4, h * 0.45);
-  g.append(
-    rect(x, y, w, h, colors[0], 1.5),
-    poly(
-      [
-        [x, y],
-        [x + dx, y - dy],
-        [x + w + dx, y - dy],
-        [x + w, y],
-      ],
-      colors[1],
-    ),
-    poly(
-      [
-        [x + w, y],
-        [x + w + dx, y - dy],
-        [x + w + dx, y + h - dy],
-        [x + w, y + h],
-      ],
-      colors[2],
-    ),
-  );
+  g.append(rect(x, y, w, h, cls));
 }
 function svgTitle(mark, label) {
   mark.append(S('title', {}, label));
@@ -558,7 +649,7 @@ function coverageChart(d) {
     const w = Math.max(330, cs.length * 62 + 20),
       g = svg(
         w,
-        196,
+        182,
         'Stacked evidence fields, ' +
           cs
             .map((c) => {
@@ -578,11 +669,7 @@ function coverageChart(d) {
             })
             .join('; '),
       );
-    const palette = {
-      verified: ['#6b9d78', '#477452', '#87b48d'],
-      estimated: ['#d2b26f', '#ae8c4d', '#e7cc8d'],
-      unknown: ['#d8d9d2', '#bfc2ba', '#e9ebe4'],
-    };
+    const fill = { verified: 'mark-solid', estimated: 'mark-part', unknown: 'mark-open' };
     cs.forEach((c, i) => {
       const n = coverCounts(c),
         x = ((i + 0.5) * (w - 20)) / cs.length + 10 - 15,
@@ -592,56 +679,13 @@ function coverageChart(d) {
           ...Array(n.verified).fill('verified'),
         ];
       let y = 149;
-      const dx = 12,
-        dy = 6,
-        bw = 27,
-        bh = 13;
       for (const state of stack) {
-        const [a, b, t] = palette[state];
-        const mark = S('g');
-        mark.append(
-          poly(
-            [
-              [x, y - bh],
-              [x + bw, y - bh],
-              [x + bw, y],
-              [x, y],
-            ],
-            a,
-            '#ffffff55',
-            0.7,
-          ),
-          poly(
-            [
-              [x + bw, y - bh],
-              [x + bw + dx, y - bh - dy],
-              [x + bw + dx, y - dy],
-              [x + bw, y],
-            ],
-            b,
-            '#ffffff55',
-            0.7,
-          ),
-          poly(
-            [
-              [x, y - bh],
-              [x + dx, y - bh - dy],
-              [x + bw + dx, y - bh - dy],
-              [x + bw, y - bh],
-            ],
-            t,
-            '#ffffff55',
-            0.7,
-          ),
-        );
-        svgTitle(mark, c.name + ' — ' + (state === 'verified' ? verifiedLabel([c]) : stateName[state]) + ' fact');
+        const mark = rect(x, y - 13, 30, 11, fill[state]);
+        svgTitle(mark, c.name + ': ' + (state === 'verified' ? verifiedLabel([c]) : stateName[state]) + ' fact');
         g.append(mark);
-        y -= bh;
+        y -= 14;
       }
-      g.append(
-        txt(x + bw / 2 + 4, 25, n.verified + n.estimated + '/8', '#343735', 13, 'middle'),
-        txt(x + bw / 2 + 4, 170, String(i + 1), '#343735', 12, 'middle'),
-      );
+      g.append(txt(x + 15, 25, n.verified + n.estimated + '/8', 'middle'), txt(x + 15, 172, String(i + 1), 'middle'));
     });
     chart.append(g);
     const names = E('div', null, 'chart-legend');
@@ -692,48 +736,46 @@ function fitChart(d) {
     chart.replaceChildren();
     const g = svg(
       340,
-      216,
+      196,
       peer.name + ' relevance: ' + keys.map((k) => k + ' ' + peer.fit[k] + ' out of 2').join(', '),
     );
     [0.25, 0.5, 0.75, 1].forEach((r) =>
       g.append(
         poly(
           keys.map((_, i) => vertex(i, r)),
-          'none',
-          '#d2d7d0',
-          1,
+          'chart-grid',
         ),
       ),
     );
     keys.forEach((k, i) => {
       const p = vertex(i, 1);
-      g.append(S('line', { x1: cx, y1: cy, x2: p[0], y2: p[1], stroke: '#a5afa5', 'stroke-width': 1 }));
+      g.append(S('line', { x1: cx, y1: cy, x2: p[0], y2: p[1], class: 'chart-grid' }));
       const q = vertex(i, 1.24);
-      g.append(txt(q[0], q[1] + (i === 0 ? 0 : 13), labels[i], '#39463e', 13, 'middle'));
+      g.append(txt(q[0], q[1] + (i === 0 ? 0 : 13), labels[i], 'middle'));
     });
     for (const p of peers) {
       if (p === peer) continue;
       g.append(
         poly(
           keys.map((k, i) => vertex(i, Number(p.fit[k] || 0) / 2)),
-          '#859a8b22',
-          '#9bad9e',
-          1,
+          'chart-other',
         ),
       );
     }
     const points = keys.map((k, i) => vertex(i, Number(peer.fit[k] || 0) / 2));
-    g.append(poly(points, '#477b5c46', '#2b6548', 2.5));
+    g.append(poly(points, 'chart-pick'));
     points.forEach((p, i) =>
       g.append(
         svgTitle(
-          S('circle', { cx: p[0], cy: p[1], r: 4, fill: '#2b6548' }),
+          S('circle', { cx: p[0], cy: p[1], r: 4, class: 'mark-solid' }),
           labels[i] + ': ' + peer.fit[keys[i]] + '/2',
         ),
       ),
     );
-    g.append(txt(cx, 203, '0–2 per dimension · selected peer in green', '#5d6a61', 11, 'middle'));
-    chart.append(g);
+    chart.append(
+      g,
+      E('p', '0–2 per dimension. The selected peer is the solid outline, others are dashed.', 'viz-note'),
+    );
     const read = E('div', null, 'fit-readout');
     keys.forEach((k, i) => read.append(append(E('div'), E('strong', peer.fit[k] + '/2'), E('span', labels[i]))));
     chart.append(read, cites(peer.fit));
@@ -763,7 +805,7 @@ function dateChart(d) {
   lab.append(sel);
   const group = E('div', null, 'viz-toggle'),
     b1 = E('button', 'Calendar'),
-    b2 = E('button', '3D weeks');
+    b2 = E('button', 'Weeks');
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Publication timeline presentation');
   group.append(b1, b2);
@@ -778,7 +820,6 @@ function dateChart(d) {
     dates = Array.from({ length: days }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10)),
     weeks = Math.ceil(days / 7);
   const datesMap = new Map(dates.map((a, i) => [a, i]));
-  const colors = ['#e0e1d8', '#c0d5b8', '#8eb491', '#5b906f', '#355f49'];
   let mode = '3d';
   function data() {
     const selected = sel.value === 'all' ? d.peers : [d.peers[Number(sel.value)]].filter(Boolean),
@@ -799,24 +840,25 @@ function dateChart(d) {
     b2.setAttribute('aria-pressed', String(mode === '3d'));
     chart.replaceChildren();
     if (mode === 'calendar') {
-      const w = Math.max(290, weeks * 21 + 26),
+      const w = Math.max(290, weeks * 21 + 44),
         h = 184,
         g = svg(w, h, 'Publication day counts for ' + sel.selectedOptions[0].textContent + '. ' + sum + ' recorded.');
       for (let i = 0; i < days; i++) {
         const x = 14 + Math.floor(i / 7) * 21,
           y = 27 + (i % 7) * 19,
           value = n[i],
-          mark = rect(x, y, 16, 16, colors[Math.min(4, value)], 4);
+          mark = rect(x, y, 16, 16, 'level-' + Math.min(4, value));
         g.append(svgTitle(mark, dates[i] + ': ' + value + ' captured items'));
       }
       for (let i = 0; i < weeks; i += Math.max(1, Math.ceil(weeks / 4))) {
-        g.append(txt(14 + i * 21, 16, dates[i * 7].slice(5), '#666960', 10.5));
+        g.append(txt(14 + i * 21, 16, dates[i * 7].slice(5)));
       }
-      g.append(txt(14, 173, 'No captured item', '#62655c', 11));
-      colors.forEach((c, i) => g.append(rect(w - 106 + i * 19, 161, 14, 14, c, 3)));
+      g.append(txt(14, 178, 'None to 4 or more'));
+      for (let i = 0; i < 5; i++) g.append(rect(w - 106 + i * 19, 164, 14, 14, 'level-' + i));
       chart.append(g);
     } else {
-      const w = Math.max(338, weeks * 28 + 20),
+      const step = Math.max(28, 300 / weeks),
+        w = Math.max(338, weeks * step + 20),
         g = svg(
           w,
           172,
@@ -824,58 +866,16 @@ function dateChart(d) {
         ),
         max = Math.max(1, ...counts);
       counts.forEach((v, i) => {
-        let x = 12 + i * 28,
+        const x = 12 + i * step,
           y = 129,
-          bw = 16,
-          dx = 8,
-          dy = 5,
           h = v ? Math.max(7, (88 * v) / max) : 0;
-        g.append(
-          poly(
-            [
-              [x, y],
-              [x + dx, y - dy],
-              [x + bw + dx, y - dy],
-              [x + bw, y],
-            ],
-            '#d4d7ce',
-          ),
-        );
-        if (v) {
-          const marks = S('g');
-          marks.append(
-            poly(
-              [
-                [x, y - h],
-                [x + bw, y - h],
-                [x + bw, y],
-                [x, y],
-              ],
-              '#70a27c',
-            ),
-            poly(
-              [
-                [x + bw, y - h],
-                [x + bw + dx, y - h - dy],
-                [x + bw + dx, y - dy],
-                [x + bw, y],
-              ],
-              '#43754e',
-            ),
-            poly(
-              [
-                [x, y - h],
-                [x + dx, y - h - dy],
-                [x + bw + dx, y - h - dy],
-                [x + bw, y - h],
-              ],
-              '#a7cda3',
-            ),
+        g.append(S('line', { x1: x, y1: y, x2: x + 20, y2: y, class: 'chart-grid' }));
+        if (v)
+          g.append(
+            svgTitle(rect(x, y - h, 20, h, 'mark-solid'), 'Week beginning ' + dates[i * 7] + ': ' + v + ' captured'),
           );
-          g.append(svgTitle(marks, 'Week beginning ' + dates[i * 7] + ': ' + v + ' captured'));
-        }
-        g.append(txt(x + bw / 2 + 3, y - h - 10, v, '#343735', 10.5, 'middle'));
-        if (i % Math.max(1, Math.ceil(weeks / 4)) === 0) g.append(txt(x, 150, dates[i * 7].slice(5), '#64665f', 10));
+        g.append(txt(x + 10, y - h - 6, v, 'middle'));
+        if (i % Math.max(1, Math.ceil(weeks / 4)) === 0) g.append(txt(x, 152, dates[i * 7].slice(5)));
       });
       chart.append(g);
     }
@@ -908,19 +908,14 @@ function evidenceChart(d) {
   const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]),
     n = d.evidence.length || 1,
     max = Math.max(1, ...rows.map((x) => x[1]));
-  const cols = ['#222522', '#4c5951', '#7c897d', '#a5aea0', '#c4ccbd'];
-  const g = svg(
-    360,
-    Math.max(145, rows.length * 32 + 8),
-    'Evidence counts: ' + rows.map((x) => x[0] + ' ' + x[1]).join(', '),
-  );
+  const g = svg(340, rows.length * 32 + 8, 'Evidence counts: ' + rows.map((x) => x[0] + ' ' + x[1]).join(', '));
   rows.forEach(([k, v], i) => {
     let y = i * 32 + 4;
     const name = k.replaceAll('_', ' ');
-    g.append(txt(5, y + 15, name, '#343735', 12));
+    g.append(txt(2, y + 17, name));
     const mark = S('g');
-    isoBar(mark, 142, y + 4, (170 * v) / max, 16, [cols[i % cols.length], '#acb9ad', '#526455']);
-    g.append(svgTitle(mark, name + ': ' + v), txt(351, y + 15, v, '#343735', 13, 'end'));
+    chartBar(mark, 160, y + 5, (140 * v) / max, 16, 'mark-solid');
+    g.append(svgTitle(mark, name + ': ' + v), txt(336, y + 17, v, 'end'));
   });
   f.append(
     g,
@@ -938,10 +933,10 @@ function publicationBars(d) {
   for (const p of d.peers) {
     const n = p.social_posts?.length || 0,
       v = p.actual_videos?.length || 0;
-    let g = svg(280, 32, p.name + ' ' + n + ' captured publications, ' + v + ' video listings');
-    isoBar(g, 0, 5, (200 * n) / m, 9, ['#3d7355', '#80ab8b', '#29543e']);
-    isoBar(g, 0, 19, (200 * v) / m, 9, ['#bba36a', '#e0c995', '#8f774a']);
-    g.append(txt(270, 13, n, '#35413a', 12, 'end'), txt(270, 27, v, '#35413a', 12, 'end'));
+    let g = svg(280, 34, p.name + ' ' + n + ' captured publications, ' + v + ' video listings');
+    chartBar(g, 1, 3, (230 * n) / m, 11, 'mark-solid');
+    chartBar(g, 1, 19, (230 * v) / m, 11, 'mark-part');
+    g.append(txt(276, 13, n, 'end'), txt(276, 30, v, 'end'));
     row.append(append(E('div', null, 'sample-count-row'), E('strong', p.name), g));
   }
   f.append(
@@ -985,7 +980,7 @@ function factsTable(companies) {
   const tables = [];
   for (const field of fields) {
     const det = E('details', null, 'fact-field');
-    det.open = ['revenue', 'funding'].includes(field);
+    det.open = ['revenue', 'funding'].includes(field) || companies.some((c) => c.facts[field]?.check === 'quotation');
     tables.push(det);
     det.append(E('summary', labels[field]));
     const wrap = E('div', null, 'tablewrap'),
@@ -1011,7 +1006,8 @@ function factsTable(companies) {
         const val = x.state === 'unknown' ? x.reason : x.value;
         td.append(E('div', typeof val === 'string' ? val : JSON.stringify(val)));
         if (x.period) td.append(E('span', x.period, 'meta'));
-        if (x.quote && x.state !== 'unknown') td.append(E('span', 'Quoted from the source: “' + x.quote + '”', 'meta'));
+        const quote = fwQuote(x);
+        if (quote) td.append(quote, fwOriginal(x));
         if (x.method) td.append(E('span', x.method + ' (' + x.confidence + ')', 'meta'));
         td.append(cites(x));
         stateTd.append(E('strong', factState(x), 'state-' + x.state));
@@ -1067,7 +1063,7 @@ function render(d, id) {
   const nameLine = append(
     E('div', null, 'report-title-line'),
     E('h1', s.company),
-    E('span', d.status.toUpperCase(), 'badge ' + d.status),
+    E('span', sentence(d.status), 'badge ' + d.status),
   );
   header.append(nameLine, E('p', s.offer, 'report-offer'));
   const scopeGrid = E('dl', null, 'scope-grid');
@@ -1295,7 +1291,7 @@ function render(d, id) {
   const themes = heading(body, 'Awareness campaign themes', 'themes');
   const themeCards = E('div', null, 'content-columns');
   for (const x of d.tofu_themes)
-    themeCards.append(entry(x.title, x.buyer_problem + ' — ' + x.repeatable_format, x.status + ' · CTA: ' + x.CTA, x));
+    themeCards.append(entry(x.title, x.buyer_problem + ': ' + x.repeatable_format, x.status + ' · CTA: ' + x.CTA, x));
   themes.append(themeCards);
   const gaps = heading(body, 'Review and gaps', 'gaps');
   for (const x of d.gaps) gaps.append(E('p', '• ' + x));
@@ -1340,8 +1336,6 @@ function render(d, id) {
     document
       .querySelectorAll('#open-director, [data-workspace="director"]')
       .forEach((b) => (b.hidden = !engineConfig.director));
-    $('#engine').value = 'deepdive';
-    updateEngine();
     await loadRoute();
     const jobs = await api('/api/runs');
     const active = jobs.find((j) => ['queued', 'running'].includes(j.state));
@@ -1370,17 +1364,10 @@ function fwRunProgress(j) {
     row('AI calls', (j.ai_calls ?? j.groq_calls ?? 0) + ' / ' + (j.call_cap ?? j.groq_cap));
     row('Free worker attempts', (j.free_calls || 0) + ' / ' + j.free_cap);
     row('Web searches', (j.searches || 0) + ' / ' + j.search_cap);
-    row(
-      'Routing history',
-      (j.routes || []).map((r) => [r.provider, r.model].filter(Boolean).join(' ') + ': ' + r.state).join(' · '),
-    );
     row('Cost', 'Your providers may consume credits or charge for these calls');
   } else row('Cost', 'Local only');
   if (j.validation || j.validation_status) row('Validation', fwString(j.validation || j.validation_status));
 }
-$('#research-request-cap').addEventListener('change', () => {
-  $('#usage').checked = false;
-});
 $('#check-runner').onclick = async (e) => {
   const btn = e.currentTarget,
     box = $('#runner-status');
@@ -1432,23 +1419,6 @@ function nativePrint() {
   }
   window.print();
 }
-$('#pipeline').onchange = () => {
-  $('#company-label').textContent =
-    $('#pipeline').value === 'competitor' ? 'Company name' : 'Company, market or technical topic';
-  $('#company').placeholder =
-    $('#pipeline').value === 'technical' ? 'e.g. macOS on-device speech engines' : 'e.g. Example Robotics';
-};
-
-function updateEngine() {
-  const ready = routeNames(providerSettings).length || providerSettings?.use_free;
-  $('#engine-notice').textContent = ready
-    ? 'Ready. Provider access is checked during research.'
-    : 'Open Settings and paste a key for any one provider, then reopen DeepDive.';
-}
-$('#engine').onchange = () => {
-  $('#usage').checked = false;
-  updateEngine();
-};
 if (window.webkit?.messageHandlers?.native) $('#settings-link').hidden = false;
 
 // The reading edition is a local projection of the saved dossier, not a second research run.
@@ -1753,6 +1723,8 @@ function fwResearchEdition(d, body) {
       );
     line.append(fwCitations(fact.evidence_ids, index));
     core.append(line);
+    const quote = fact.check === 'quotation' ? fwQuote(fact) : null;
+    if (quote) core.append(append(E('p', null, 'fw-prose'), quote, fwOriginal(fact)));
   }
   if (!shown)
     fwNarr(

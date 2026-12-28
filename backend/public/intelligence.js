@@ -964,7 +964,7 @@ function intelReport(pack, origin) {
     bars,
     E(
       'p',
-      'Dark: observed material. Light: metadata or leads only. Bar length compares the retained counts, not platform activity.',
+      'Solid: observed material. Outlined: metadata or leads only. Bar length compares the retained counts, not platform activity.',
       'intel-muted',
     ),
   );
@@ -1343,10 +1343,3 @@ function intelReport(pack, origin) {
   window.addEventListener('afterprint', restore);
   return frame;
 }
-document.querySelector('#open-intelligence')?.addEventListener('click', () => {
-  wsTab = 'intelligence';
-  document
-    .querySelectorAll('[data-workspace]')
-    .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.workspace === 'intelligence')));
-  view('method');
-});

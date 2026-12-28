@@ -40,12 +40,22 @@ function group(title, desc) {
   if (desc) s.append(hint(desc));
   return s;
 }
-function setTab(tab) {
+// One tab is selected and it is the only one in the Tab order; arrow keys reach the others.
+function markTab(tab) {
   wsTab = tab;
-  document
-    .querySelectorAll('[data-workspace]')
-    .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.workspace === tab)));
+  document.querySelectorAll('[data-workspace]').forEach((b) => {
+    const on = b.dataset.workspace === tab;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+}
+function setTab(tab) {
+  markTab(tab);
   workspaceLoad();
+}
+function openTab(tab) {
+  markTab(tab);
+  view('method');
 }
 document.querySelectorAll('[data-workspace]').forEach((b) => {
   b.onclick = () => setTab(b.dataset.workspace);
@@ -71,11 +81,7 @@ document.querySelectorAll('[data-workspace]').forEach((b) => {
 function openEvidence(id) {
   evidenceReport = id;
   evidenceSelection.clear();
-  wsTab = 'evidence';
-  document
-    .querySelectorAll('[data-workspace]')
-    .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.workspace === 'evidence')));
-  view('method');
+  openTab('evidence');
 }
 async function workspaceLoad() {
   const tabs = document.querySelector('.workspace-tabs'),
@@ -131,7 +137,7 @@ async function evidencePage(serial) {
     ['reviewed', 'Human-reviewed'],
     ['potential_conflicts', 'Potential conflicts'],
   ])
-    metrics.append(append(E('div', null, 'ws-metric'), E('strong', stats[key] ?? '—'), E('span', t)));
+    metrics.append(append(E('div', null, 'ws-metric'), E('strong', stats[key] ?? 'Unknown'), E('span', t)));
   root.append(metrics);
   const searchSection = group(
     'Search research memory',
@@ -287,7 +293,7 @@ function claimCard(c, chosen, host) {
     summary,
     E('p', asText(c.value ?? c.reason ?? 'Unknown')),
     hint(c.period || 'Period not established'),
-    c.quote ? hint('Quoted from the source: “' + c.quote + '”') : '',
+    fwQuote(c) || '',
   );
   const [checkLabel, box] = check('Select for independent verification');
   box.checked = evidenceSelection.has(c.id);
@@ -471,15 +477,19 @@ async function watchPage(serial) {
         box.append(
           notice('Removing this watch permanently clears its local change history.'),
           button('Keep monitor', () => box.remove()),
-          button('Remove watch and history', async () => {
-            try {
-              await api('/api/monitors/' + w.id + '/remove', {});
-              changeOffset = 0;
-              workspaceLoad();
-            } catch (e) {
-              callError(item, e);
-            }
-          }),
+          button(
+            'Remove watch and history',
+            async () => {
+              try {
+                await api('/api/monitors/' + w.id + '/remove', {});
+                changeOffset = 0;
+                workspaceLoad();
+              } catch (e) {
+                callError(item, e);
+              }
+            },
+            'secondary danger',
+          ),
         );
         item.append(box);
       }),
@@ -491,41 +501,67 @@ async function watchPage(serial) {
   return root;
 }
 // Order, on or off, model and a free key test for each provider, plus the free-model switch.
+// Each provider appears once, as one row, in the order a run tries them.
 async function providerChoices() {
   const saved = await api('/api/providers');
   const s = group(
     'Your providers',
-    'Any one key is enough. A run tries the providers that are on, from the top. Keys are added in native Settings and take effect when DeepDive is reopened.',
+    'Any one key is enough. A run tries the providers that are in use, from the top. Keys are added in Settings and take effect when DeepDive is reopened.',
   );
-  const list = E('div'),
+  const list = E('ol', null, 'provider-list'),
     status = E('p', '', 'meta');
   status.setAttribute('role', 'status');
+  const changed = () => {
+    status.textContent = 'Not saved yet.';
+  };
+  const renumber = () =>
+    rows.forEach((r, i) => {
+      r.position.textContent = String(i + 1);
+      r.up.disabled = i === 0;
+      r.down.disabled = i === rows.length - 1;
+    });
   const rows = saved.providers.map((p) => {
-    const box = E('article', null, 'ws-details'),
-      on = check('Use ' + p.label),
+    const box = E('li', null, 'provider-row'),
+      position = E('span', '', 'step-number'),
+      on = check('Use'),
       model = E('input'),
       models = E('datalist'),
-      result = E('p', '', 'meta');
+      result = E('p', '', 'test-result');
     on[1].checked = p.enabled;
+    on[1].setAttribute('aria-label', 'Use ' + p.label);
+    on[1].onchange = changed;
     model.value = p.model;
     model.placeholder = p.default_model;
+    model.spellcheck = false;
     model.setAttribute('aria-label', p.label + ' model');
+    model.oninput = changed;
     models.id = 'models-' + p.id;
     model.setAttribute('list', models.id);
     result.setAttribute('role', 'status');
-    const move = (step) => {
+    const move = (step, pressed) => {
       const i = rows.indexOf(row),
         to = i + step;
       if (to < 0 || to >= rows.length) return;
       rows.splice(i, 1);
       rows.splice(to, 0, row);
       list.replaceChildren(...rows.map((r) => r.box));
+      renumber();
+      // Keep the keyboard on the row that moved, even when it reaches an end.
+      (pressed.disabled ? (step < 0 ? row.down : row.up) : pressed).focus();
+      status.textContent = p.label + ' is now ' + (to + 1) + ' of ' + rows.length + '. Not saved yet.';
     };
+    const up = button('Up', () => move(-1, up)),
+      down = button('Down', () => move(1, down));
+    up.setAttribute('aria-label', 'Move ' + p.label + ' up');
+    down.setAttribute('aria-label', 'Move ' + p.label + ' down');
     const test = button('Test key', async () => {
+      test.disabled = true;
+      result.className = 'test-result';
       result.textContent = 'Testing without spending tokens…';
       try {
         const r = await api('/api/providers/test', { id: p.id });
-        result.textContent = r.reason;
+        result.textContent = r.ok ? r.reason : r.reason + ' ' + TEST_NEXT;
+        if (!r.ok) result.className = 'test-result error-text';
         models.replaceChildren(
           ...r.models.map((m) => {
             const o = E('option');
@@ -535,31 +571,37 @@ async function providerChoices() {
         );
       } catch (e) {
         result.textContent = e.message;
+        result.className = 'test-result error-text';
+      } finally {
+        test.disabled = false;
       }
     });
+    test.setAttribute('aria-label', 'Test ' + p.label + ' key');
+    const name = append(
+      E('div', null, 'provider-name'),
+      E('strong', p.label),
+      E('span', p.key_present ? 'Key saved' : 'No key', p.key_present ? 'key-state' : 'key-state partial'),
+      p.key_present ? null : safeLink(p.key_url, 'Get a key'),
+    );
     box.append(
-      E('h3', p.label),
-      E('span', p.key_present ? 'Key saved' : 'No key', 'badge ' + (p.key_present ? '' : 'partial')),
-      on[0],
-      labeled('Model', model),
+      position,
+      name,
+      model,
       models,
-      append(
-        E('div', null, 'ws-toolrow'),
-        button('Move up', () => move(-1)),
-        button('Move down', () => move(1)),
-        test,
-        safeLink(p.key_url, 'Get a key'),
-      ),
+      on[0],
+      append(E('div', null, 'provider-actions'), up, down, test),
       result,
     );
-    const row = { id: p.id, box, on: on[1], model };
+    const row = { id: p.id, box, position, up, down, on: on[1], model };
     return row;
   });
   list.append(...rows.map((r) => r.box));
+  renumber();
   const free = check(
     'Also try free OpenCode models first. Some of them may keep what you type and use it to improve the model.',
   );
   free[1].checked = saved.use_free;
+  free[1].onchange = changed;
   const save = button(
     'Save provider choices',
     async () => {
@@ -577,31 +619,43 @@ async function providerChoices() {
     },
     'primary',
   );
-  s.append(list, free[0], save, status);
+  s.append(list, free[0], append(E('div', null, 'ws-actions'), save, status));
   return s;
 }
 async function providersPage() {
   const cfg = await api('/api/config');
-  const root = E('div'),
-    s = group(
-      'DeepDive research engine',
-      'Your providers plan and write in your order. DeepDive opens every page itself and checks each quotation.',
+  const root = E('div');
+  const s = group('Also on this Mac');
+  const list = E('ul', null, 'status-list');
+  const status = (name, ok, state, guide, ...extra) =>
+    list.append(
+      append(
+        E('li'),
+        E('strong', name),
+        E('span', state, ok ? 'key-state' : 'key-state partial'),
+        E('p', guide, 'meta'),
+        ...extra,
+      ),
     );
+  // Provider keys are listed once, above.
+  for (const x of (cfg.dependencies || []).filter((x) => x.name === 'OpenCode v2' || x.name === 'Tavily key')) {
+    const extra = [safeLink(x.url, x.name === 'Tavily key' ? 'Tavily key page' : 'OpenCode setup guide')];
+    if (!x.available && x.command) extra.push(E('pre', x.command, 'synth-preview'));
+    const tavily = x.name === 'Tavily key';
+    status(
+      tavily ? 'Tavily (optional)' : x.name,
+      x.available,
+      tavily ? (x.available ? 'Key saved' : 'No key') : x.available ? 'Detected' : 'Not detected',
+      x.guide,
+      ...extra,
+    );
+  }
+  status('Python', true, 'Running', 'The research engine that serves this page.');
+  s.append(list);
   if (window.webkit?.messageHandlers?.native) {
-    const a = E('a', 'Open native Settings', 'secondary');
+    const a = E('a', 'Open Settings', 'secondary');
     a.href = '/settings';
     s.append(a);
-  }
-  for (const x of cfg.dependencies || []) {
-    const block = E('article', null, 'ws-details');
-    block.append(
-      E('h3', x.name),
-      E('span', x.available ? 'Detected' : 'Not detected', 'badge ' + (x.available ? '' : 'partial')),
-      E('p', x.guide),
-      safeLink(x.url, 'Official setup guide'),
-    );
-    if (!x.available && x.command) block.append(E('pre', x.command, 'synth-preview'));
-    s.append(block);
   }
   root.append(await providerChoices(), s);
   const methods = group(
@@ -619,11 +673,8 @@ async function providersPage() {
             return;
           }
           view('new');
-          $('#engine').value = 'deepdive';
           $('#usage').checked = false;
-          updateEngine();
-          $('#pipeline').value = p.id;
-          $('#pipeline').dispatchEvent(new Event('change'));
+          setPipeline(p.id);
         }),
       ),
     );
@@ -644,7 +695,7 @@ function renderSpecial(d, j) {
     append(
       E('div', null, 'report-title-line'),
       E('h1', d.title || j.company),
-      E('span', String(d.status || 'draft').toUpperCase(), 'badge partial'),
+      E('span', sentence(d.status || 'draft'), 'badge partial'),
     ),
     E('p', asText(d.scope), 'report-offer'),
     hint('Separate ' + j.kind.replaceAll('_', ' ') + ' report · ' + j.model + ' · ' + j.effort),
@@ -848,10 +899,7 @@ async function fwPlaybooksPage() {
       button('Use as research draft', () => {
         const form = $('#research');
         view('new');
-        $('#engine').value = 'deepdive';
-        updateEngine();
-        $('#pipeline').value = x.kind || 'competitor';
-        $('#pipeline').dispatchEvent(new Event('change'));
+        setPipeline(x.kind || 'competitor');
         $('#company').value = x.scope?.company || '';
         $('#website').value = x.scope?.website || '';
         $('#market').value = x.scope?.market || '';

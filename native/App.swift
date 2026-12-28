@@ -5,13 +5,13 @@ import WebKit
 import UniformTypeIdentifiers
 import PDFKit
 
+// The same paper, ink and blue as the page (DESIGN.md).
 private enum FieldPalette {
-    static let paper=NSColor(srgbRed:0.972,green:0.961,blue:0.922,alpha:1)
-    static let ink=NSColor(srgbRed:0.10,green:0.19,blue:0.135,alpha:1)
-    static let forest=NSColor(srgbRed:0.15,green:0.30,blue:0.21,alpha:1)
-    static let muted=NSColor(srgbRed:0.28,green:0.34,blue:0.27,alpha:1)
-    static let clay=NSColor(srgbRed:0.53,green:0.26,blue:0.16,alpha:1)
-    static func display(_ size:CGFloat)->NSFont {NSFont(name:"Palatino",size:size) ?? .systemFont(ofSize:size,weight:.semibold)}
+    static let paper=NSColor(srgbRed:0xF4/255,green:0xED/255,blue:0xDD/255,alpha:1)
+    static let ink=NSColor(srgbRed:0x21/255,green:0x1E/255,blue:0x19/255,alpha:1)
+    static let muted=NSColor(srgbRed:0x5A/255,green:0x53/255,blue:0x45/255,alpha:1)
+    static let blue=NSColor(srgbRed:0x1C/255,green:0x3F/255,blue:0x9E/255,alpha:1)
+    static func text(_ size:CGFloat,bold:Bool=false)->NSFont {NSFont(name:bold ? "Charter-Bold":"Charter-Roman",size:size) ?? .systemFont(ofSize:size,weight:bold ? .bold:.regular)}
 }
 struct Policy {
     let port: Int
@@ -266,6 +266,9 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var prefsWindow:NSWindow?
     private var prefsKeys:[StoredKey:NSSecureTextField]=[:]
     private var prefsKeyStatus:[StoredKey:NSTextField]=[:]
+    // Each provider is one row; its field and buttons are shown on demand.
+    private var prefsDetail:[StoredKey:NSStackView]=[:]
+    private var prefsToggle:[StoredKey:NSButton]=[:]
     var prefsStatus:NSTextField?
     var prefsGuide:NSTextField?
     var currentDefault="deepdive"
@@ -349,7 +352,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         web.translatesAutoresizingMaskIntoConstraints=false; content.addSubview(web)
         NSLayoutConstraint.activate([web.topAnchor.constraint(equalTo:content.topAnchor),web.leftAnchor.constraint(equalTo:content.leftAnchor),web.rightAnchor.constraint(equalTo:content.rightAnchor),web.bottomAnchor.constraint(equalTo:content.bottomAnchor)])
         status = NSTextField(wrappingLabelWithString:"Opening your research workspace…")
-        status.alignment = .center; status.font = .systemFont(ofSize:17,weight:.medium); status.textColor = FieldPalette.muted
+        status.alignment = .center; status.font = FieldPalette.text(17); status.textColor = FieldPalette.muted
         status.translatesAutoresizingMaskIntoConstraints=false; content.addSubview(status)
         NSLayoutConstraint.activate([status.centerXAnchor.constraint(equalTo:content.centerXAnchor),status.centerYAnchor.constraint(equalTo:content.centerYAnchor),status.widthAnchor.constraint(lessThanOrEqualTo:content.widthAnchor,multiplier:0.8)])
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
@@ -423,7 +426,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     }
     func settingsCaption(_ value:String,size:CGFloat=13,bold:Bool=false)->NSTextField {
         let f=NSTextField(wrappingLabelWithString:value)
-        f.font=bold && size>=20 ? FieldPalette.display(size+2) : NSFont.systemFont(ofSize:size,weight:bold ? .semibold:.regular)
+        f.font=FieldPalette.text(size,bold:bold)
         f.textColor=bold ? FieldPalette.ink:FieldPalette.muted
         f.maximumNumberOfLines=0
         f.setContentCompressionResistancePriority(.required,for:.vertical)
@@ -441,12 +444,14 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     func refreshSecretStatus() {
         for kind in StoredKey.allCases {
             let saved:String
-            switch SettingsStore.status(kind) {
-            case errSecSuccess: saved="A "+kind.label+" key is saved on this Mac. The stored value is never shown here."
-            case errSecItemNotFound: saved="No "+kind.label+" key is saved for DeepDive."
-            default: saved="Keychain status unavailable. Unlock the login keychain and try again."
+            let found=SettingsStore.status(kind)
+            switch found {
+            case errSecSuccess: saved="Key saved"
+            case errSecItemNotFound: saved="No key"
+            default: saved="Keychain unavailable. Unlock the login keychain and try again."
             }
-            prefsKeyStatus[kind]?.stringValue=saved+(launchedKeys.contains(kind) ? " Passed to the running engine; validity untested.":"")
+            prefsKeyStatus[kind]?.stringValue=saved+(launchedKeys.contains(kind) ? ", in use, not tested":"")
+            if prefsDetail[kind]?.isHidden==true {prefsToggle[kind]?.title=found==errSecSuccess ? "Change":"Add key"}
         }
     }
     func dependencyReport()->String {
@@ -456,7 +461,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     }
     func windowWillClose(_ notification:Notification) {
         if let closed=notification.object as? NSWindow, closed === prefsWindow {
-            prefsKeys.values.forEach{$0.stringValue=""};prefsKeys=[:];prefsKeyStatus=[:];prefsStatus=nil;prefsGuide=nil;prefsWindow=nil
+            prefsKeys.values.forEach{$0.stringValue=""};prefsKeys=[:];prefsKeyStatus=[:];prefsDetail=[:];prefsToggle=[:];prefsStatus=nil;prefsGuide=nil;prefsWindow=nil
         }
     }
     @objc func openSettings() {
@@ -475,29 +480,44 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         func add(_ v:NSView,full:Bool=false) {stack.addArrangedSubview(v);if full {v.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-48).isActive=true}}
         func spacer(){let l=NSBox();l.boxType = .separator;add(l,full:true)}
         func row(_ items:[NSView])->NSStackView{let bar=NSStackView(views:items);bar.orientation = .horizontal;bar.spacing=7;return bar}
-        add(settingsCaption("Research settings",size:25,bold:true))
-        add(settingsCaption("Choose how DeepDive works on this Mac. Changes take effect next launch; saving never interrupts an active job."),full:true)
-        add(settingsCaption("Add a key for any one AI provider. With more than one, DeepDive moves to the next when one cannot continue; set the order and models in Workspace, Engines & method. Keys for Groq, Gemini and the others are billed or limited by that provider."),full:true)
-        add(settingsCaption("Web search uses Tavily when its key is saved, otherwise the search of a DeepSeek, OpenRouter, OpenAI or Anthropic key. Free OpenCode models are off unless you turn them on, because some of them may keep what you send and use it to improve the model. Do not enter anything confidential in a research request."),full:true)
+        add(settingsCaption("Provider keys",size:20,bold:true))
+        add(settingsCaption("Add a key for any one provider, then quit DeepDive and open it again. Keys for Groq, Gemini and the others are billed or limited by that provider. With more than one, set the order and models in Workspace, Providers."),full:true)
         for (index,kind) in StoredKey.allCases.enumerated() {
             spacer()
-            add(settingsCaption(kind.label+" API key"+(kind == .tavily ? " (web search, optional)":""),size:15,bold:true))
-            let field=NSSecureTextField();field.placeholderString="Paste your "+kind.label+" API key";field.setAccessibilityLabel("New "+kind.label+" API key");field.cell?.usesSingleLineMode=true;field.font = .monospacedSystemFont(ofSize:13,weight:.regular);prefsKeys[kind]=field;add(field,full:true)
-            let state=settingsCaption("");prefsKeyStatus[kind]=state;add(state,full:true)
+            if kind == .tavily {
+                add(settingsCaption("Web search (optional)",size:17,bold:true))
+                add(settingsCaption("Web search uses Tavily when its key is saved, otherwise the search of a DeepSeek, OpenRouter, OpenAI or Anthropic key."),full:true)
+            }
+            let name=settingsCaption(kind.label+(kind == .tavily ? " (optional)":""),size:15,bold:true)
+            name.widthAnchor.constraint(equalToConstant:140).isActive=true
+            let state=settingsCaption("");prefsKeyStatus[kind]=state
+            state.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            let toggle=NSButton(title:"Add key",target:self,action:#selector(toggleKey(_:)));toggle.bezelStyle = .rounded;toggle.tag=index
+            toggle.setAccessibilityLabel("Add or change the "+kind.label+" key");prefsToggle[kind]=toggle
+            add(row([name,state,toggle]),full:true)
+            let field=NSSecureTextField();field.placeholderString="Paste your "+kind.label+" API key";field.setAccessibilityLabel("New "+kind.label+" API key");field.cell?.usesSingleLineMode=true;field.font = .monospacedSystemFont(ofSize:13,weight:.regular);prefsKeys[kind]=field
             let save=NSButton(title:"Save "+kind.label+" key",target:self,action:#selector(saveOneKey(_:)));save.bezelStyle = .rounded;save.tag=index
-            let remove=NSButton(title:"Remove "+kind.label+" key…",target:self,action:#selector(removeKey(_:)));remove.bezelStyle = .rounded;remove.tag=index
-            let page=NSButton(title:kind.label+" keys ↗",target:self,action:#selector(openKeyPage(_:)));page.bezelStyle = .rounded;page.controlSize = .small;page.tag=index
-            add(row([save,remove,page]))
+            let remove=NSButton(title:"Remove key…",target:self,action:#selector(removeKey(_:)));remove.bezelStyle = .rounded;remove.tag=index;remove.hasDestructiveAction=true
+            remove.setAccessibilityLabel("Remove the "+kind.label+" key")
+            let page=NSButton(title:kind.label+" key page",target:self,action:#selector(openKeyPage(_:)));page.bezelStyle = .rounded;page.tag=index
+            let detail=NSStackView(views:[field,row([save,remove,page])]);detail.orientation = .vertical;detail.alignment = .leading;detail.spacing=8
+            prefsDetail[kind]=detail;add(detail,full:true)
+            field.widthAnchor.constraint(equalTo:detail.widthAnchor).isActive=true
+            // The first field is open while no key is saved, so there is somewhere to paste at once.
+            detail.isHidden = !(index==0 && StoredKey.allCases.allSatisfy{SettingsStore.status($0)==errSecItemNotFound})
+            if !detail.isHidden {toggle.title="Hide"}
         }
         refreshSecretStatus()
         spacer()
-        add(settingsCaption("Dependencies",size:15,bold:true))
+        add(settingsCaption("On this Mac",size:17,bold:true))
         let deps=settingsCaption(dependencyReport());prefsGuide=deps;add(deps,full:true)
+        add(settingsCaption("Free OpenCode models are off unless you turn them on in Workspace, Providers. Some of them may keep what you send and use it to improve the model. Do not enter anything confidential in a research request."),full:true)
         add(row([guideButton("Python ↗",0),guideButton("OpenCode v2 ↗",2)]))
         spacer()
-        let note=settingsCaption("Keys are stored in this Mac’s DeepDive Keychain only. Quit and reopen after saving. No requests are sent by saving.");prefsStatus=note;add(note,full:true)
-        let save=NSButton(title:"Save all entered keys",target:self,action:#selector(saveSettings));save.bezelStyle = .rounded; save.bezelColor=FieldPalette.forest;save.keyEquivalent="\r";add(save)
-        prefsWindow=w;w.makeKeyAndOrderFront(nil);w.makeFirstResponder(prefsKeys[.groq])
+        let note=settingsCaption("Keys are stored only in this Mac’s Keychain and never shown again. Saving sends no request and never interrupts a running job.");prefsStatus=note;add(note,full:true)
+        let save=NSButton(title:"Save all entered keys",target:self,action:#selector(saveSettings));save.bezelStyle = .rounded; save.bezelColor=FieldPalette.blue;save.keyEquivalent="\r";add(save)
+        prefsWindow=w;w.makeKeyAndOrderFront(nil)
+        if prefsDetail[.groq]?.isHidden==false {w.makeFirstResponder(prefsKeys[.groq])}
     }
     private func validKey(_ raw:String)->Bool {raw.utf8.count<=512 && raw.utf8.allSatisfy({$0>=33 && $0<=126})}
     @objc func saveSettings() {
@@ -515,6 +535,15 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             field.stringValue=""
         }
         refreshSecretStatus();prefsStatus?.stringValue="Keys saved on this Mac. Quit and reopen DeepDive to apply them. No request was sent."
+    }
+    @objc func toggleKey(_ sender:NSButton) {
+        let kind=StoredKey.allCases[sender.tag]
+        guard let detail=prefsDetail[kind] else{return}
+        detail.isHidden.toggle()
+        if detail.isHidden {
+            // A closed row never keeps an unsaved key that "Save all" would then store unseen.
+            prefsKeys[kind]?.stringValue="";refreshSecretStatus()
+        } else {sender.title="Hide";prefsWindow?.makeFirstResponder(prefsKeys[kind])}
     }
     @objc func saveOneKey(_ sender:NSButton) {save(StoredKey.allCases[sender.tag])}
     private func save(_ kind:StoredKey) {

@@ -105,7 +105,11 @@ const context = vm.createContext({
 });
 const folder = new URL('../backend/public/', import.meta.url);
 const code = ['app.js', 'workspace.js'].map((f) => fs.readFileSync(new URL(f, folder), 'utf8')).join('\n');
-vm.runInContext(code + '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress };', context);
+vm.runInContext(
+  code +
+    '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress, quote: fwQuote, plain: plainWords };',
+  context,
+);
 context.t.pageSerial = vm.runInContext('wsSerial', context);
 
 async function verify() {
@@ -134,5 +138,16 @@ const old = { provider: 'deepdive', groq_calls: 3, groq_cap: 12, searches: 2, se
 context.t.progress(old);
 const receipt = page['#job-receipt'].textContent;
 assert.match(receipt, /AI calls3 \/ 12/);
+// Only a quotation that code found on its page is highlighted.
+const quoted = { state: 'verified', quote: 'Acme employs 12 people.' };
+const marks = (fact) => context.t.quote(fact)?.all.filter((x) => x.tag === 'mark').length ?? 0;
+assert.equal(marks({ ...quoted, check: 'quotation' }), 1);
+assert.equal(marks(quoted), 0, 'A report saved without the check is not highlighted');
+assert.equal(marks({ ...quoted, check: 'quotation', state: 'unknown' }), 0);
+
+// A Python exception name is never the message.
+assert.doesNotMatch(context.t.plain('Research validation or local engine error: KeyError'), /KeyError/);
+assert.equal(context.t.plain('Last problem: ValueError: bad shape'), 'Last problem: bad shape');
+
 console.log('PASS claim checks name the providers in the consent, and old runs still show');
 process.exit(0);

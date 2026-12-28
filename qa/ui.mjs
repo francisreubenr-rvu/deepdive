@@ -8,17 +8,16 @@ p.on('pageerror', (e) => errors.push(String(e)));
 try {
   const base = process.env.DD_ORIGIN;
   await p.goto(base);
-  await p.getByRole('heading', { name: 'Research brief' }).waitFor();
+  await p.getByRole('heading', { name: 'What should DeepDive research?' }).waitFor();
   await p.locator('#company').fill('Example Research');
-  await p.locator('#dd-message').fill('CUSTOM EMPHASIS: prioritize verified customers');
-  await p.getByRole('button', { name: 'Add to brief' }).click();
-  await p.locator('.dd-bubble').waitFor();
-  await p.locator('#dd-message').fill('Include commercial limitations.');
+  await p
+    .locator('#dd-message')
+    .fill('CUSTOM EMPHASIS: prioritize verified customers\nInclude commercial limitations.');
   await p
     .locator('#website')
     .fill('example.com')
     .catch(async () => {
-      await p.locator('summary').filter({ hasText: 'Optional research scope' }).click();
+      await p.locator('summary').filter({ hasText: 'Website, market, pages' }).click();
       await p.locator('#website').fill('example.com');
     });
   await p.locator('#runner-limits summary').click();
@@ -51,7 +50,7 @@ try {
   }
   if (errors.length) throw Error(errors.join('\n'));
   console.log(
-    'PASS browser: research chat, second unsent message included, explicit budget consent, real local report, native snapshot, PDF, saved report, widths 420/768/1280, zero runtime errors.',
+    'PASS browser: research brief, explicit budget consent, real local report, native snapshot, PDF, saved report, widths 420/768/1280, zero runtime errors.',
   );
 } finally {
   await b.close();

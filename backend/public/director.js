@@ -609,10 +609,10 @@ function dirReportFigure(job) {
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', 'Evidence status by research topic');
   const categories = [
-    ['corroborated', 'Independently corroborated', '#245b47'],
-    ['attributed', 'Attributed, not independent', '#7fa785'],
-    ['conflicted', 'Conflicting', '#ae593a'],
-    ['unresolved', 'Unresolved or pending', '#dccbb9'],
+    ['corroborated', 'Independently corroborated', 'mark-solid'],
+    ['attributed', 'Attributed, not independent', 'mark-part'],
+    ['conflicted', 'Conflicting', 'mark-bad'],
+    ['unresolved', 'Unresolved or pending', 'mark-open'],
   ];
   let at = 0;
   const counts = categories.map(([id, label, color]) => ({
@@ -631,7 +631,7 @@ function dirReportFigure(job) {
     r.setAttribute('y', '11');
     r.setAttribute('width', width);
     r.setAttribute('height', '42');
-    r.setAttribute('fill', c.color);
+    r.setAttribute('class', c.color);
     svg.append(r);
     at += width;
   }
@@ -795,11 +795,11 @@ function dirReview(job) {
   const reqs = dirArr(job.request_log);
   if (reqs.length) {
     const rows = reqs.map((r) => [
-      r.section || '—',
-      r.kind || '—',
-      r.url || '—',
-      r.outcome || '—',
-      r.status ?? '—',
+      r.section || 'Not recorded',
+      r.kind || 'Not recorded',
+      r.url || 'Not recorded',
+      r.outcome || 'Not recorded',
+      r.status ?? 'Not recorded',
       r.bytes == null ? 'Not measured' : dirBytes(r.bytes),
     ]);
     wrap.append(
@@ -1586,9 +1586,5 @@ function dirMemory(load) {
 const dirEntry = document.querySelector('#open-director');
 if (dirEntry)
   dirEntry.addEventListener('click', () => {
-    wsTab = 'director';
-    document
-      .querySelectorAll('[data-workspace]')
-      .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.workspace === 'director')));
-    view('method');
+    openTab('director');
   });
