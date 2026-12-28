@@ -3,6 +3,7 @@
 The binary keeps the publisher's own Developer ID signature. It is already hardened and timestamped,
 and signing it again would drop the entitlements its JavaScript engine needs.
 """
+
 from pathlib import Path
 import argparse, hashlib, json, platform, shutil, zipfile
 from bundle_runtime import download, verify
@@ -25,7 +26,9 @@ def unpack(cache, dst, arch, lock=LOCK):
     a, url, name = description(arch, lock)
     path = cache / name
     if not verify(path, a):
-        raise SystemExit('Bundled OpenCode missing or checksum failed. Run ./build_native.sh --fetch-runtime, then rebuild.')
+        raise SystemExit(
+            'Bundled OpenCode missing or checksum failed. Run ./build_native.sh --fetch-runtime, then rebuild.'
+        )
     if dst.exists():
         raise SystemExit('OpenCode destination must be absent (new staging directory required).')
     dst.mkdir(parents=True)
@@ -43,8 +46,21 @@ def unpack(cache, dst, arch, lock=LOCK):
         raise SystemExit('OpenCode binary does not match the locked SHA-256.')
     target.chmod(0o755)
     shutil.copyfile(LICENSE, dst / 'LICENSE')
-    (dst / 'UPSTREAM.json').write_text(json.dumps({'source': lock['source'], 'url': url, 'version': lock['version'], 'archive_sha256': a['sha256'],
-                                                   'binary_sha256': a['binary_sha256'], 'license': 'MIT', 'publisher_team_id': lock['team_id']}, indent=2) + '\n')
+    (dst / 'UPSTREAM.json').write_text(
+        json.dumps(
+            {
+                'source': lock['source'],
+                'url': url,
+                'version': lock['version'],
+                'archive_sha256': a['sha256'],
+                'binary_sha256': a['binary_sha256'],
+                'license': 'MIT',
+                'publisher_team_id': lock['team_id'],
+            },
+            indent=2,
+        )
+        + '\n'
+    )
     print('Verified and staged OpenCode', lock['version'], arch, 'with its license.')
 
 

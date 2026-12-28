@@ -1,4 +1,5 @@
 """Local source and claim memory. No requests, model calls, or automatic verification."""
+
 import hashlib
 import json
 import re
@@ -36,8 +37,11 @@ def canonical_url(raw):
         host += ":" + str(p.port)
     # Preserve ordered/repeated functional query parameters. Do not merge domains,
     # http/https or path case. Ignore ordinary fragment navigation, retain hash routes.
-    params = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True)
-              if not k.lower().startswith("utm_") and k.lower() not in TRACKERS]
+    params = [
+        (k, v)
+        for k, v in parse_qsl(p.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_") and k.lower() not in TRACKERS
+    ]
     fragment = p.fragment if p.fragment.startswith(("/", "!")) else ""
     return urlunsplit((p.scheme.lower(), host, p.path or "/", urlencode(params), fragment))
 
@@ -45,7 +49,9 @@ def canonical_url(raw):
 def _period(period):
     s = " ".join(str(period or "").upper().split())
     # No fuzzy comparison of 'current', retrieval windows, or unexplained fiscal periods.
-    if re.fullmatch(r"(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|FY\s*\d{4}(?:[-/]\d{2,4})?|FY ENDED \d{4}-\d{2}-\d{2}|Q[1-4]\s+\d{4})", s):
+    if re.fullmatch(
+        r"(?:\d{4}(?:-\d{2}(?:-\d{2})?)?|FY\s*\d{4}(?:[-/]\d{2,4})?|FY ENDED \d{4}-\d{2}-\d{2}|Q[1-4]\s+\d{4})", s
+    ):
         return s.replace("FY ", "FY")
     return None
 
@@ -70,16 +76,28 @@ def _measure(field, fact):
             n = Decimal(m[1].replace(",", ""))
             return ((m[2] or "employees"), n, n)
     if field == "users_reach":
-        m = re.fullmatch(num + r"\s+(monthly active users|daily active users|registered accounts|registered users|paying customers|subscribers)", v)
+        m = re.fullmatch(
+            num
+            + r"\s+(monthly active users|daily active users|registered accounts|registered users|paying customers|subscribers)",
+            v,
+        )
         if m:
             n = Decimal(m[1].replace(",", ""))
             return (m[2], n, n)
     if field in {"revenue", "funding"}:
         # Require currency AND financial basis to avoid comparing ARR to revenue,
         # or a single round to all-time funding. Never convert between currencies.
-        m = re.fullmatch(r"(usd|eur|gbp|inr)\s+" + num + r"(?:\s+(thousand|million|billion))?\s+(annual revenue|arr|total funding|round funding)", v)
+        m = re.fullmatch(
+            r"(usd|eur|gbp|inr)\s+"
+            + num
+            + r"(?:\s+(thousand|million|billion))?\s+(annual revenue|arr|total funding|round funding)",
+            v,
+        )
         if m:
-            n = Decimal(m[2].replace(",", "")) * {None:1,"thousand":1000,"million":1000000,"billion":1000000000}[m[3]]
+            n = (
+                Decimal(m[2].replace(",", ""))
+                * {None: 1, "thousand": 1000, "million": 1000000, "billion": 1000000000}[m[3]]
+            )
             return (m[1] + " " + m[4], n, n)
     return None
 
@@ -154,24 +172,38 @@ class EvidenceStore:
 
     def _import(self, db, rid, digest, dossier):
         s = dossier["scope"]
-        if dossier["status"] not in {"complete","partial"} or not s["company"]:
+        if dossier["status"] not in {"complete", "partial"} or not s["company"]:
             raise ValueError("Unsupported report status or empty company")
-        db.execute("INSERT INTO report VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET company=excluded.company,as_of=excluded.as_of,status=excluded.status,digest=excluded.digest",
-                   (rid, s["company"], s["as_of"], dossier["status"], digest))
+        db.execute(
+            "INSERT INTO report VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET company=excluded.company,as_of=excluded.as_of,status=excluded.status,digest=excluded.digest",
+            (rid, s["company"], s["as_of"], dossier["status"], digest),
+        )
         db.execute("DELETE FROM membership WHERE run_id=?", (rid,))
         db.execute("UPDATE observation SET active=0 WHERE run_id=?", (rid,))
         refs = {}
         for item in dossier["evidence"]:
             local = item["id"]
-            if not isinstance(local,str) or not local or local in refs:
+            if not isinstance(local, str) or not local or local in refs:
                 raise ValueError("Duplicate or invalid evidence ID")
             url = canonical_url(item["url"])
             sid = key("source", url)
             oid = key("observation", rid, local, item)
             refs[local] = oid
-            db.execute("INSERT OR IGNORE INTO source VALUES(?,?)",(sid,url))
-            db.execute("INSERT INTO observation VALUES(?,?,?,?,?,?,?,?,?,1) ON CONFLICT(oid) DO UPDATE SET active=1",
-                       (oid,sid,rid,local,item["url"],item["kind"],item.get("observed_on"),item.get("retrieved_on"),item["observation"]))
+            db.execute("INSERT OR IGNORE INTO source VALUES(?,?)", (sid, url))
+            db.execute(
+                "INSERT INTO observation VALUES(?,?,?,?,?,?,?,?,?,1) ON CONFLICT(oid) DO UPDATE SET active=1",
+                (
+                    oid,
+                    sid,
+                    rid,
+                    local,
+                    item["url"],
+                    item["kind"],
+                    item.get("observed_on"),
+                    item.get("retrieved_on"),
+                    item["observation"],
+                ),
+            )
         old_ids = {row[0] for row in db.execute("SELECT id FROM claim WHERE run_id=?", (rid,))}
         entities = set()
         for company in [dossier["target"]] + dossier["peers"]:
@@ -187,44 +219,95 @@ class EvidenceStore:
             if not name or eid in entities:
                 raise ValueError("Duplicate or empty entity")
             entities.add(eid)
-            db.execute("INSERT OR IGNORE INTO entity VALUES(?,?,?)",(eid,name,domain))
-            db.execute("INSERT INTO membership VALUES(?,?)",(rid,eid))
+            db.execute("INSERT OR IGNORE INTO entity VALUES(?,?,?)", (eid, name, domain))
+            db.execute("INSERT INTO membership VALUES(?,?)", (rid, eid))
             for field, fact in company["facts"].items():
-                if fact["state"] not in STATES: raise ValueError("Unknown fact state")
+                if fact["state"] not in STATES:
+                    raise ValueError("Unknown fact state")
                 local_ids = list(dict.fromkeys(fact.get("evidence_ids", [])))
-                if any(i not in refs for i in local_ids): raise ValueError("Unresolved evidence ID for " + field)
-                if fact["state"] in {"verified", "estimated"} and not local_ids: raise ValueError("Missing evidence for " + field)
+                if any(i not in refs for i in local_ids):
+                    raise ValueError("Unresolved evidence ID for " + field)
+                if fact["state"] in {"verified", "estimated"} and not local_ids:
+                    raise ValueError("Missing evidence for " + field)
                 ordered = [refs[i] for i in local_ids]
                 cid = key("claim", rid, eid, field, fact, ordered)
                 old_ids.discard(cid)
-                db.execute("INSERT OR IGNORE INTO claim VALUES(?,?,?,?,?,?,?,?,?)",
-                           (cid,rid,eid,field,fact["state"],dump(fact.get("value")),fact.get("period"),fact.get("reason"),dump(fact)))
-                db.executemany("INSERT OR IGNORE INTO link VALUES(?,?,?)", [(cid,oid,i) for i,oid in enumerate(ordered)])
-        db.executemany("DELETE FROM claim WHERE id=?",[(cid,) for cid in old_ids])
+                db.execute(
+                    "INSERT OR IGNORE INTO claim VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        cid,
+                        rid,
+                        eid,
+                        field,
+                        fact["state"],
+                        dump(fact.get("value")),
+                        fact.get("period"),
+                        fact.get("reason"),
+                        dump(fact),
+                    ),
+                )
+                db.executemany(
+                    "INSERT OR IGNORE INTO link VALUES(?,?,?)", [(cid, oid, i) for i, oid in enumerate(ordered)]
+                )
+        db.executemany("DELETE FROM claim WHERE id=?", [(cid,) for cid in old_ids])
 
     @staticmethod
     def _obs(row):
-        return {**{k:row[k] for k in ("id","url","run_id","local_id","original_url","kind","observed_on","retrieved_on","observation")},
-                "snapshot_id":row["oid"],"snapshot_kind":"research_observation","active":bool(row["active"]),"verbatim":False}
+        return {
+            **{
+                k: row[k]
+                for k in (
+                    "id",
+                    "url",
+                    "run_id",
+                    "local_id",
+                    "original_url",
+                    "kind",
+                    "observed_on",
+                    "retrieved_on",
+                    "observation",
+                )
+            },
+            "snapshot_id": row["oid"],
+            "snapshot_kind": "research_observation",
+            "active": bool(row["active"]),
+            "verbatim": False,
+        }
 
     def _claim(self, db, row):
         cid = row["id"]
-        sources = [self._obs(r) for r in db.execute(OBS+" JOIN link l ON l.oid=o.oid WHERE l.claim_id=? ORDER BY l.ordinal",(cid,))]
-        rev = db.execute("SELECT status,note FROM review WHERE claim_id=?",(cid,)).fetchone()
+        sources = [
+            self._obs(r)
+            for r in db.execute(OBS + " JOIN link l ON l.oid=o.oid WHERE l.claim_id=? ORDER BY l.ordinal", (cid,))
+        ]
+        rev = db.execute("SELECT status,note FROM review WHERE claim_id=?", (cid,)).fetchone()
         fact = json.loads(row["fact_json"])
-        return {**{k:row[k] for k in ("id","run_id","entity_id","company","field","state","period","reason")},
-                "value":fact.get("value"),"quote":fact.get("quote"),"check":fact.get("check"),"method":fact.get("method"),"range":fact.get("range"),"confidence":fact.get("confidence"),
-                "evidence_ids":[x["local_id"] for x in sources],"sources":sources,"review":dict(rev) if rev else None}
+        return {
+            **{k: row[k] for k in ("id", "run_id", "entity_id", "company", "field", "state", "period", "reason")},
+            "value": fact.get("value"),
+            "quote": fact.get("quote"),
+            "check": fact.get("check"),
+            "method": fact.get("method"),
+            "range": fact.get("range"),
+            "confidence": fact.get("confidence"),
+            "evidence_ids": [x["local_id"] for x in sources],
+            "sources": sources,
+            "review": dict(rev) if rev else None,
+        }
 
     @staticmethod
     def _companies(db):
-        return [dict(r) for r in db.execute("""SELECT e.id,e.name,e.domain,
+        return [
+            dict(r)
+            for r in db.execute("""SELECT e.id,e.name,e.domain,
           (SELECT count(*) FROM membership m WHERE m.entity_id=e.id) report_count,
           (SELECT count(*) FROM claim c WHERE c.entity_id=e.id) claim_count
-          FROM entity e WHERE EXISTS(SELECT 1 FROM membership m WHERE m.entity_id=e.id) ORDER BY e.name COLLATE NOCASE""")]
+          FROM entity e WHERE EXISTS(SELECT 1 FROM membership m WHERE m.entity_id=e.id) ORDER BY e.name COLLATE NOCASE""")
+        ]
 
     def list_companies(self):
-        with self._db() as db: return self._companies(db)
+        with self._db() as db:
+            return self._companies(db)
 
     def _conflicts(self, db, rid=None):
         groups = defaultdict(list)
@@ -235,55 +318,120 @@ class EvidenceStore:
             args = (rid,)
         for r in db.execute(sql, args):
             p = _period(r["period"])
-            if p is None: continue
-            measure = _measure(r["field"],json.loads(r["fact_json"]))
-            if measure is not None: groups[(r["entity_id"],r["field"],p,measure[0])].append((r,measure[1],measure[2]))
+            if p is None:
+                continue
+            measure = _measure(r["field"], json.loads(r["fact_json"]))
+            if measure is not None:
+                groups[(r["entity_id"], r["field"], p, measure[0])].append((r, measure[1], measure[2]))
         out = []
-        for (eid,field,p,unit), vals in groups.items():
-            for (a,alo,ahi),(b,blo,bhi) in combinations(vals,2):
-                if a["run_id"] == b["run_id"] or rid is not None and rid not in (a["run_id"],b["run_id"]): continue
-                if ahi >= blo and bhi >= alo: continue
-                out.append({"entity_id":eid,"company":a["company"],"field":field,"period":p,"unit":unit,
-                            "claims":[{k:v for k,v in self._claim(db,r).items() if k not in {"sources"}} for r in (a,b)],"status":"potential"})
+        for (eid, field, p, unit), vals in groups.items():
+            for (a, alo, ahi), (b, blo, bhi) in combinations(vals, 2):
+                if a["run_id"] == b["run_id"] or rid is not None and rid not in (a["run_id"], b["run_id"]):
+                    continue
+                if ahi >= blo and bhi >= alo:
+                    continue
+                out.append(
+                    {
+                        "entity_id": eid,
+                        "company": a["company"],
+                        "field": field,
+                        "period": p,
+                        "unit": unit,
+                        "claims": [
+                            {k: v for k, v in self._claim(db, r).items() if k not in {"sources"}} for r in (a, b)
+                        ],
+                        "status": "potential",
+                    }
+                )
         return out
 
     def report_evidence(self, run_id):
         with self._db() as db:
-            r = db.execute("SELECT id AS run_id,company,as_of,status FROM report WHERE id=?",(run_id,)).fetchone()
-            if not r: raise KeyError("Unknown report")
-            return {**dict(r),"claims":[self._claim(db,x) for x in db.execute(CLAIMS+"WHERE c.run_id=? ORDER BY c.rowid",(run_id,))],
-                    "sources":[self._obs(x) for x in db.execute(OBS+" WHERE o.run_id=? AND o.active=1 ORDER BY o.rowid",(run_id,))],
-                    "conflicts":self._conflicts(db,run_id)}
+            r = db.execute("SELECT id AS run_id,company,as_of,status FROM report WHERE id=?", (run_id,)).fetchone()
+            if not r:
+                raise KeyError("Unknown report")
+            return {
+                **dict(r),
+                "claims": [
+                    self._claim(db, x) for x in db.execute(CLAIMS + "WHERE c.run_id=? ORDER BY c.rowid", (run_id,))
+                ],
+                "sources": [
+                    self._obs(x)
+                    for x in db.execute(OBS + " WHERE o.run_id=? AND o.active=1 ORDER BY o.rowid", (run_id,))
+                ],
+                "conflicts": self._conflicts(db, run_id),
+            }
 
     def source_detail(self, source_id):
         with self._db() as db:
-            r = db.execute("SELECT * FROM source WHERE id=?",(source_id,)).fetchone()
-            if not r: raise KeyError("Unknown source")
-            return {**dict(r), "observations":[self._obs(x) for x in db.execute(OBS+" WHERE o.source_id=? ORDER BY o.retrieved_on DESC,o.rowid DESC",(source_id,))],
-                    "claims":[self._claim(db,x) for x in db.execute(CLAIMS+"WHERE EXISTS (SELECT 1 FROM link l JOIN observation o ON l.oid=o.oid WHERE l.claim_id=c.id AND o.source_id=?) ORDER BY c.rowid",(source_id,))]}
+            r = db.execute("SELECT * FROM source WHERE id=?", (source_id,)).fetchone()
+            if not r:
+                raise KeyError("Unknown source")
+            return {
+                **dict(r),
+                "observations": [
+                    self._obs(x)
+                    for x in db.execute(
+                        OBS + " WHERE o.source_id=? ORDER BY o.retrieved_on DESC,o.rowid DESC", (source_id,)
+                    )
+                ],
+                "claims": [
+                    self._claim(db, x)
+                    for x in db.execute(
+                        CLAIMS
+                        + "WHERE EXISTS (SELECT 1 FROM link l JOIN observation o ON l.oid=o.oid WHERE l.claim_id=c.id AND o.source_id=?) ORDER BY c.rowid",
+                        (source_id,),
+                    )
+                ],
+            }
 
-    def review(self,claim_id,status,note=""):
-        if not isinstance(status,str) or status not in REVIEW or not isinstance(note,str) or len(note)>4000: raise ValueError("Unknown review status or invalid note (4000 characters maximum)")
+    def review(self, claim_id, status, note=""):
+        if not isinstance(status, str) or status not in REVIEW or not isinstance(note, str) or len(note) > 4000:
+            raise ValueError("Unknown review status or invalid note (4000 characters maximum)")
         with self._db() as db:
-            if not db.execute("SELECT 1 FROM claim WHERE id=?",(claim_id,)).fetchone(): raise KeyError("Unknown claim")
-            db.execute("INSERT INTO review VALUES(?,?,?) ON CONFLICT(claim_id) DO UPDATE SET status=excluded.status,note=excluded.note",(claim_id,status,note))
-        return {"claim_id":claim_id,"status":status,"note":note}
+            if not db.execute("SELECT 1 FROM claim WHERE id=?", (claim_id,)).fetchone():
+                raise KeyError("Unknown claim")
+            db.execute(
+                "INSERT INTO review VALUES(?,?,?) ON CONFLICT(claim_id) DO UPDATE SET status=excluded.status,note=excluded.note",
+                (claim_id, status, note),
+            )
+        return {"claim_id": claim_id, "status": status, "note": note}
 
     def search(self, query):
         text = str(query or "").strip().lower()
-        if not text: return {"companies":[],"claims":[],"sources":[]}
-        if len(text)>500: raise ValueError("Search is limited to 500 characters")
+        if not text:
+            return {"companies": [], "claims": [], "sources": []}
+        if len(text) > 500:
+            raise ValueError("Search is limited to 500 characters")
         with self._db() as db:
-            companies = [x for x in self._companies(db) if text in (x["name"]+" "+x["domain"]).casefold()][:100]
-            claims = [self._claim(db,x) for x in db.execute(CLAIMS+"WHERE instr(lower(e.name||' '||c.field||' '||c.value_json||' '||ifnull(c.reason,'')),?)>0 ORDER BY c.rowid LIMIT 100",(text,))]
-            sources = [dict(x) for x in db.execute("""SELECT s.id,s.url,count(o.oid) AS observation_count
+            companies = [x for x in self._companies(db) if text in (x["name"] + " " + x["domain"]).casefold()][:100]
+            claims = [
+                self._claim(db, x)
+                for x in db.execute(
+                    CLAIMS
+                    + "WHERE instr(lower(e.name||' '||c.field||' '||c.value_json||' '||ifnull(c.reason,'')),?)>0 ORDER BY c.rowid LIMIT 100",
+                    (text,),
+                )
+            ]
+            sources = [
+                dict(x)
+                for x in db.execute(
+                    """SELECT s.id,s.url,count(o.oid) AS observation_count
                 FROM source s JOIN observation o ON o.source_id=s.id WHERE o.active=1 GROUP BY s.id
-                HAVING max(instr(lower(s.url||' '||o.observation),?))>0 ORDER BY s.url LIMIT 100""",(text,))]
-            return {"companies":companies,"claims":claims,"sources":sources}
+                HAVING max(instr(lower(s.url||' '||o.observation),?))>0 ORDER BY s.url LIMIT 100""",
+                    (text,),
+                )
+            ]
+            return {"companies": companies, "claims": claims, "sources": sources}
 
     def stats(self):
         with self._db() as db:
-            return {"reports":db.execute("SELECT count(*) FROM report").fetchone()[0],"companies":len(self._companies(db)),
-                    "sources":db.execute("SELECT count(*) FROM source").fetchone()[0],"observations":db.execute("SELECT count(*) FROM observation").fetchone()[0],
-                    "claims":db.execute("SELECT count(*) FROM claim").fetchone()[0],"reviewed":db.execute("SELECT count(*) FROM review WHERE status!='unreviewed'").fetchone()[0],
-                    "potential_conflicts":len(self._conflicts(db))}
+            return {
+                "reports": db.execute("SELECT count(*) FROM report").fetchone()[0],
+                "companies": len(self._companies(db)),
+                "sources": db.execute("SELECT count(*) FROM source").fetchone()[0],
+                "observations": db.execute("SELECT count(*) FROM observation").fetchone()[0],
+                "claims": db.execute("SELECT count(*) FROM claim").fetchone()[0],
+                "reviewed": db.execute("SELECT count(*) FROM review WHERE status!='unreviewed'").fetchone()[0],
+                "potential_conflicts": len(self._conflicts(db)),
+            }
