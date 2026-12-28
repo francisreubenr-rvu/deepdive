@@ -17,7 +17,20 @@ def report(brief):
   t['overview']+=' It earns $900 million a year.'
   for k,v in {'revenue':'$900 million','headcount':'12,000 employees','founder_bio':'Jane Smith, former Example engineer'}.items():
    t['facts'][k]={'state':'verified','value':v,'period':'2026','evidence_ids':['E001'],'quote':'Example Research reported '+v+'.'}
- return {'schema_version':'1.0','status':'partial','scope':{'company':'Example Research','domain':'https://example.com','geo':'Unspecified','buyer':'Unknown','offer':'Synthetic test','scope_status':'inferred','as_of':today,'window_days':90},'evidence':[e],'target':t,'peers':[],'keywords':[],'signature_concepts':[],'tofu_themes':[],'gaps':['Synthetic fixture; no real peers or observations.'],'timing':{'agent_minutes':None,'supervisor_minutes':None,'corrections':[]},'lead_magnet_pipeline':{'status':'deferred','handoff':{'company':'Example Research','buyer':'Unknown','geo':'Unspecified','peers':[]}}}
+ doc={'schema_version':'1.0','status':'partial','scope':{'company':'Example Research','domain':'https://example.com','geo':'Unspecified','buyer':'Unknown','offer':'Synthetic test','scope_status':'inferred','as_of':today,'window_days':90},'evidence':[e],'target':t,'peers':[],'keywords':[],'signature_concepts':[],'tofu_themes':[],'gaps':['Synthetic fixture; no real peers or observations.'],'timing':{'agent_minutes':None,'supervisor_minutes':None,'corrections':[]},'lead_magnet_pipeline':{'status':'deferred','handoff':{'company':'Example Research','buyer':'Unknown','geo':'Unspecified','peers':[]}}}
+ if 'FULL REPORT' in brief:
+  # Everything a complete report needs, with no posts and no videos.
+  import copy
+  t['positioning_terms']=[{'term':x,'type':'normalized','evidence_ids':['E001']} for x in ('a','b','c')]
+  for i,n in enumerate(('Alpha','Bravo','Cobalt','Delta','Ember')):
+   name=n+' Labs';peer=copy.deepcopy(t);peer.pop('commercial_observations')
+   peer.update(name=name,official_domain='https://'+n.lower()+'.example.com',overview=name+' is a synthetic peer.',fit={'buyer':2,'offering':2,'market':1,'evidence_ids':['E001']})
+   doc['peers'].append(peer);doc['lead_magnet_pipeline']['handoff']['peers'].append({'name':name,'official_domain':peer['official_domain'],'evidence_ids':['E001']})
+  doc['keywords']=[{'term':str(i),'buyer_reason':'Synthetic','stage':'TOFU','search_volume':'unknown','evidence_ids':['E001']} for i in range(5)]
+  doc['signature_concepts']=[{'title':str(i),'outline':'Outline','audience':'Buyer','proof_needed':'Verify','status':'proposed','evidence_ids':['E001']} for i in range(10)]
+  doc['tofu_themes']=[{'title':str(i),'buyer_problem':'Need','repeatable_format':'Format','CTA':'Read','status':'hypothesis','evidence_ids':['E001']} for i in range(5)]
+  doc.update(status='complete',gaps=[]);doc['scope']['scope_status']='confirmed'
+ return doc
 def response(value):return {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}],'usage':{'input_tokens':11,'output_tokens':22,'total_tokens':33}}
 def api(h,p,body=None,secret=None,timeout=45):
  calls.append((h,p));assert h in ('api.x.ai','api.tavily.com')
@@ -32,7 +45,7 @@ def api(h,p,body=None,secret=None,timeout=45):
   return response(report(t))
  assert body['search_depth']=='basic' and body['include_answer'] is False
  return {'results':[{'url':'https://example.com/','title':'Synthetic source','content':'Synthetic evidence for Example Research.'}]}
-d.http_json=api;d.http_stream=lambda h,p,body,secret,seconds,cancel:api(h,p,body,secret,seconds);d.catalog=lambda:['first-free','second-free'];d.binary=lambda:'/fixture/opencode';d.monitoring.fetch_public_text=lambda u:'Synthetic evidence for Example Research.'
+d.http_json=api;d.http_stream=lambda h,p,body,secret,seconds,cancel:api(h,p,body,secret,seconds);d.catalog=lambda:['first-free','second-free'];d.binary=lambda:'/fixture/opencode';d.monitoring.fetch_public_text=lambda u:'Synthetic evidence for Example Research. Peers: Alpha Labs, Bravo Labs, Cobalt Labs, Delta Labs, Ember Labs.'
 def worker(model,prompt,cancel,hook):
  assert 'CUSTOM EMPHASIS' in prompt
  if 'FORCE SHARED LIMIT' in prompt:raise d.GlobalCapacity('synthetic shared quota')

@@ -88,6 +88,12 @@ class Integration(Server):
   for body in [{'company':'X','provider':'codex','consent':True},{'company':'X','provider':'opencode-deepseek','consent':True}]:
    with self.assertRaises(urllib.error.HTTPError):self.api('/api/runs',body)
   with self.assertRaises(urllib.error.HTTPError):self.api('/api/evidence/synthesize',{})
+ def test_08_a_report_is_complete_without_posts_or_videos(self):
+  j=self.run_job('CUSTOM EMPHASIS: FULL REPORT')
+  self.assertEqual((j['state'],j.get('report_status')),('ready','complete'),j)
+  r=self.api('/api/runs/'+j['id']+'/dossier.json')
+  self.assertEqual((len(r['peers']),r['gaps']),(5,[]))
+  self.assertEqual([p['social_posts']+p['actual_videos'] for p in r['peers']],[[]]*5)
 class Scheduler(Server):
  """The same server, started the way the app starts it."""
  flags=[]

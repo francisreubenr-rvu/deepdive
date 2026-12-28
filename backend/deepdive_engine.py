@@ -296,7 +296,7 @@ class Run:
             # A failed/rate-limited Grok plan doesn't strand a job with working Tavily and free workers.
             qs=[]
         subject=scope['company'];host=scope['website'];brief=scope['research_brief']
-        defaults=[subject+' '+(host or 'official website'),subject+' competitors market customers',subject+' founder interview revenue funding contracts',subject+' official product documentation case study',subject+' public posts video interview',subject+' independent analysis']
+        defaults=[subject+' '+(host or 'official website'),subject+' competitors market customers',subject+' founder interview revenue funding contracts',subject+' official product documentation case study',subject+' independent analysis',subject+' public posts video interview']
         if brief:defaults.insert(1,subject+' '+brief[:max(0,160-len(subject))])
         qs=list(dict.fromkeys([q for q in qs+defaults if query_ok(q)]))[:self.j['search_cap']]
         if not qs:raise EngineError('No safe public search terms.')
@@ -414,10 +414,12 @@ def bind_sources(obj,packet,kind,as_of,context=None):
         for c in [obj.get('target',{})]+obj.get('peers',[]):
             for field in ('social_posts','actual_videos'):
                 if isinstance(c.get(field),list):c[field]=[x for x in c[field] if observed(x.get('evidence_ids',[]))]
+                elif c is not obj.get('target'):c[field]=[]
         found=factcheck.check_competitor(obj,bound,as_of)
         for c in obj.get('peers',[]):
-            if len(c.get('social_posts',[]))<5 or not c.get('actual_videos'):
-                c['coverage_note']='Direct original post/video coverage is incomplete.';obj['status']='partial'
+            # Optional: most posts and videos sit behind a sign-in, so their absence does not make a report partial.
+            posts,videos=len(c['social_posts']),len(c['actual_videos'])
+            c['coverage_note']=f'{posts} public posts and {videos} videos were captured. This is not a full audit.' if posts or videos else 'No public posts or videos were captured. That does not mean there are none.'
         quoted=[r for c in [obj.get('target',{})]+obj.get('peers',[]) for r in [*({**f,'ids':f.get('evidence_ids')} for f in c.get('facts',{}).values()),*({**o,'ids':o.get('source_ids')} for o in c.get('commercial_observations') or [])]]
     else:
         for section in obj.get('sections',[]):

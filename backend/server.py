@@ -92,10 +92,11 @@ def md(d):
         if p is d['target'] and p.get('commercial_observations'):
             out.append('### Reported commercial context (not fiscal revenue or contract value)\n'+'\n'.join('- '+x['status']+': '+x['text']+' | '+x['scope']+' ['+', '.join(x['source_ids'])+']'+(' | Quoted: “'+x['quote']+'”' if x.get('quote') else '') for x in p['commercial_observations']))
         out.append('### Positioning\n'+'\n'.join('- '+i['term']+' ('+i['type']+')'+citations(i) for i in p.get('positioning_terms',[])))
-        if 'social_posts' in p:
-            out.append('### Social audit\n'+('\n'.join('- '+i['published_on']+' | '+i['platform']+' | '+i['format']+' | '+i['hook']+' | '+i['audience']+' | CTA: '+i['cta']+' | '+i['url']+citations(i)+' | Engagement: '+str(i.get('engagement')) for i in p['social_posts']) or 'No eligible posts verified.'))
-            out.append('### Observed videos\n'+('\n'.join('- '+i['title']+' | '+str(i.get('speaker') or 'Speaker unknown')+' | '+i['topic']+' | '+i['access']+' | '+i['url']+citations(i) for i in p['actual_videos']) or 'No actual videos verified.'))
-            out.append('Coverage: '+p.get('coverage_note',''))
+        if p.get('social_posts'):
+            out.append('### Social audit\n'+'\n'.join('- '+i['published_on']+' | '+i['platform']+' | '+i['format']+' | '+i['hook']+' | '+i['audience']+' | CTA: '+i['cta']+' | '+i['url']+citations(i)+' | Engagement: '+str(i.get('engagement')) for i in p['social_posts']))
+        if p.get('actual_videos'):
+            out.append('### Observed videos\n'+'\n'.join('- '+i['title']+' | '+str(i.get('speaker') or 'Speaker unknown')+' | '+i['topic']+' | '+i['access']+' | '+i['url']+citations(i) for i in p['actual_videos']))
+        if p.get('coverage_note'):out.append('Posts and videos: '+p['coverage_note'])
     for title,key,render in [('Target keywords','keywords',lambda i:f"{i['term']} ({i['stage']}) — {i['buyer_reason']} | Search volume: {i.get('search_volume','unknown')}"),('Founder signature video concepts','signature_concepts',lambda i:f"{i['title']} ({i['status']}) — {i['outline']} | Audience: {i['audience']} | Proof needed: {i['proof_needed']}"),('TOFU campaign themes','tofu_themes',lambda i:f"{i['title']} ({i['status']}) — {i['buyer_problem']} | {i['repeatable_format']} | CTA: {i['CTA']}")]:
         out.append('## '+title+'\n'+'\n'.join('- '+render(i)+citations(i) for i in d[key]))
     out.append('## Coverage gaps and review decisions\n'+'\n'.join('- '+g for g in d['gaps']))
