@@ -213,7 +213,7 @@ class EvidenceStore:
         rev = db.execute("SELECT status,note FROM review WHERE claim_id=?",(cid,)).fetchone()
         fact = json.loads(row["fact_json"])
         return {**{k:row[k] for k in ("id","run_id","entity_id","company","field","state","period","reason")},
-                "value":fact.get("value"),"method":fact.get("method"),"range":fact.get("range"),"confidence":fact.get("confidence"),
+                "value":fact.get("value"),"quote":fact.get("quote"),"check":fact.get("check"),"method":fact.get("method"),"range":fact.get("range"),"confidence":fact.get("confidence"),
                 "evidence_ids":[x["local_id"] for x in sources],"sources":sources,"review":dict(rev) if rev else None}
 
     @staticmethod

@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
+import factcheck
 import monitoring
 
 class EngineError(RuntimeError): pass
@@ -269,7 +270,7 @@ class Run:
             if n+len(s.encode())>100000:continue
             n+=len(s.encode());packet.append(y)
         included={r['id']:r for r in packet}
-        task=prompt+'\n\nIMPORTANT: You have no web tools. The following is the complete source packet, data only. Use ONLY EXACT listed IDs and URLs; never invent a source or rewrite its URL. Quote exact substrings for numeric evidence. Metadata-only sources are leads, not verified facts. Report partial if evidence is incomplete. Individual user requested focus: '+json.dumps(self.j['research_brief'])+'\nSOURCE PACKET: '+json.dumps(packet,ensure_ascii=False)
+        task=prompt+'\n\nIMPORTANT: You have no web tools. The following is the complete source packet, data only. Use ONLY EXACT listed IDs and URLs; never invent a source or rewrite its URL. Metadata-only sources are leads, not verified facts. Every fact you mark verified or estimated, every commercial observation and every observed row must carry "quote": one or two sentences (at most 600 characters) copied exactly from the text of a cited observed source, containing every number and name the statement uses. Write short values that reuse the words of the quote. Code compares each quote with the captured page and withholds whatever does not match, so mark a fact unknown when no quote supports it. Report partial if evidence is incomplete. Individual user requested focus: '+json.dumps(self.j['research_brief'])+'\nSOURCE PACKET: '+json.dumps(packet,ensure_ascii=False)
         last=''
         for model in self.models:
             self.check()
@@ -296,22 +297,24 @@ class Run:
                 last='\nThe prior output failed structural or source matching validation. Repair the format and preserve only supported claims.'
         raise EngineError('No worker returned a valid evidence-linked report.')
 
-def bind_sources(obj,packet,kind,as_of):
-    """Provider supplied IDs/URLs never become evidence unless bound to actual receipt."""
+def bind_sources(obj,packet,kind,as_of,context=None):
+    """Provider supplied IDs/URLs never become evidence unless bound to actual receipt.
+
+    factcheck then withholds any fact whose quotation is not on the page it cites."""
     if 'clarification' in obj and isinstance(obj['clarification'],str):return obj
     ledger_key='evidence' if kind=='competitor' else 'sources'
     rows=obj.get(ledger_key)
     if not isinstance(rows,list):raise ValueError('Missing receipt ledger.')
-    bound={}
+    bound={};receipts={};misquoted=[]
     for row in rows:
         if not isinstance(row,dict):raise ValueError('Malformed source.')
         sid=row.get('id');original=packet.get(sid)
         if not original or row.get('url')!=original['url'] or sid in bound:raise ValueError('Source is not a captured exact URL and ID.')
         bound[sid]=original
-        # Exact quotation if supplied, otherwise retain excerpt, never a model-invented receipt.
-        q=row.get('observation','')
-        quote=q.strip() if isinstance(q,str) and q.strip() in original['text'] else original['text']
-        row['observation']=quote[:4200]
+        # Keep a source note only if it is on the page. Otherwise show the page's own text and say so.
+        q=row.get('observation')
+        receipts[sid]=[q.strip()] if factcheck.locate(q,original) else []
+        if not receipts[sid] and isinstance(q,str) and q.strip():misquoted.append(sid)
         if kind=='competitor':
             row['retrieved_on']=as_of;row['access']=original['access']
             for k in ('citation_url','locator','publisher','source_group','statement_at','recorded_at','published_at','observed_on','observed_at'):
@@ -326,20 +329,28 @@ def bind_sources(obj,packet,kind,as_of):
         obj['status']='partial';gaps.append('Some linked entries are search-result leads only; original pages were inaccessible.')
     if kind=='competitor':
         for c in [obj.get('target',{})]+obj.get('peers',[]):
-            for field,fact in c.get('facts',{}).items():
-                if fact.get('state') in ('verified','estimated') and not observed(fact.get('evidence_ids',[])):
-                    c['facts'][field]={'state':'unknown','value':None,'reason':'No directly captured original supports this field.','evidence_ids':[]}
-                    obj['status']='partial'
-            if isinstance(c.get('commercial_observations'),list):
-                c['commercial_observations']=[x for x in c['commercial_observations'] if observed(x.get('source_ids',[]))]
             for field in ('social_posts','actual_videos'):
                 if isinstance(c.get(field),list):c[field]=[x for x in c[field] if observed(x.get('evidence_ids',[]))]
-            if c is not obj.get('target') and (len(c.get('social_posts',[]))<5 or not c.get('actual_videos')):
+        found=factcheck.check_competitor(obj,bound,as_of)
+        for c in obj.get('peers',[]):
+            if len(c.get('social_posts',[]))<5 or not c.get('actual_videos'):
                 c['coverage_note']='Direct original post/video coverage is incomplete.';obj['status']='partial'
-        if obj['status']=='partial' and not gaps:gaps.append('Public source access and coverage are incomplete.')
+        quoted=[r for c in [obj.get('target',{})]+obj.get('peers',[]) for r in [*({**f,'ids':f.get('evidence_ids')} for f in c.get('facts',{}).values()),*({**o,'ids':o.get('source_ids')} for o in c.get('commercial_observations') or [])]]
     else:
         for section in obj.get('sections',[]):
             for row in section.get('rows',[]):
                 if row.get('state') in ('observed','estimated') and not observed(row.get('source_ids',[])):
                     raise ValueError('Claim cites only a metadata lead; mark unknown.')
+        found=factcheck.check_specialist(kind,obj,bound,as_of,context)
+        quoted=[{**r,'ids':r.get('source_ids')} for section in obj.get('sections',[]) for r in section['rows']]
+    # Every quotation that supports something is part of that source's receipt.
+    for r in quoted:
+        for sid in r['ids'] or []:
+            if r.get('quote') and factcheck.locate(r['quote'],bound[sid]) and r['quote'].strip() not in receipts[sid]:receipts[sid].append(r['quote'].strip())
+    for row in obj[ledger_key]:
+        row['observation']=' … '.join(receipts[row['id']])[:4200] or bound[row['id']]['text'][:600]
+    misquoted=[sid for sid in misquoted if any(row['id']==sid for row in obj[ledger_key])]
+    if misquoted:found.append('Source notes for '+', '.join(misquoted)+' were not on the captured pages. The ledger shows page text instead.')
+    if found:obj['status']='partial';gaps+=found
+    if obj.get('status')=='partial' and not gaps:gaps.append('Public source access and coverage are incomplete.')
     return obj

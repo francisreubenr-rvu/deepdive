@@ -65,6 +65,15 @@ class Integration(unittest.TestCase):
  def test_04_cap(self):
   j=self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE',True,1)
   self.assertEqual(j['state'],'failed',j);self.assertEqual(j['grok_calls'],1)
+ def test_06_invented_facts_are_not_reported(self):
+  j=self.run_job('CUSTOM EMPHASIS: INVENT FACTS')
+  self.assertEqual(j['state'],'ready',j)
+  r=self.api('/api/runs/'+j['id']+'/dossier.json')
+  self.assertEqual([r['target']['facts'][k]['state'] for k in ('revenue','headcount','founder_bio')],['unknown']*3)
+  self.assertIn('3 claims were withheld because their cited pages do not support them.',r['gaps'])
+  with urllib.request.urlopen(self.url+'/api/runs/'+j['id']+'/dossier.md',timeout=8) as f:text=f.read().decode()
+  for invented in ('900 million','12,000','Jane Smith'):
+   self.assertNotIn(invented,json.dumps(r));self.assertNotIn(invented,text)
  def test_05_block_legacy(self):
   for body in [{'company':'X','provider':'codex','consent':True},{'company':'X','provider':'opencode-deepseek','consent':True}]:
    with self.assertRaises(urllib.error.HTTPError):self.api('/api/runs',body)

@@ -37,6 +37,10 @@ def cut(s,n):
 def refs(obj): return text(obj.get("source_ids") or obj.get("evidence_ids") or "")
 def item(label,body="",meta="",url=None): return (text(label),text(body),text(meta),url)
 def phase(s): return ("Reported as "+text(s)) if s else ""
+def fact_state(f):
+    # Reports saved before quotations were checked carry no check, so they may not claim one.
+    if f.get("state")!="verified": return f.get("state")
+    return "matched to source" if f.get("check") else "cited, not checked"
 
 
 def link(raw):
@@ -91,7 +95,7 @@ def _report_figures(d,kind,sources):
         for co in [d.get("target",{})]+d.get("peers",[]):
             for fact in (co.get("facts") or {}).values():
                 if isinstance(fact,dict):
-                    states[text(fact.get("state") or "Not classified").replace("_"," ")]+=1
+                    states[text(fact_state(fact) or "Not classified").replace("_"," ")]+=1
         caption="Each stored company fact counts once, including unknowns. Counts refer to the target and the peers in this dossier."
         unit="fact records"
     else:
@@ -265,7 +269,7 @@ def _content(job,d):
                 if f:
                     v=f.get("value")
                     body=(text(v) if v is not None else f.get("reason") or "Not established in this report.")
-                    context.append(item(human(name),body,"  ·  ".join(filter(None,[phase(f.get("state")),text(f.get("period")),refs(f)]))))
+                    context.append(item(human(name),body,"  ·  ".join(filter(None,[phase(fact_state(f)),text(f.get("period")),refs(f)]))))
             if co.get("coverage_note"):
                 context.append(item("Coverage",co["coverage_note"],"Research limitation"))
             pages+=_pages(company,context)

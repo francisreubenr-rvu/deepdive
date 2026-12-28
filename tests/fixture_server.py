@@ -11,6 +11,11 @@ def report(brief):
  # This fixture describes an invented Example Research entity and public example domain, not actual research.
  e={'id':'E001','url':'https://example.com/','kind':'official_company','retrieved_on':today,'observation':'Synthetic evidence for Example Research.','access':'observed'}
  t={'name':'Example Research','official_domain':'https://example.com','overview':'Synthetic evidence for Example Research. No real company data.','evidence_ids':['E001'],'facts':{k:{'state':'unknown','value':None,'reason':'Not in synthetic fixture','evidence_ids':[]} for k in w.base.FIELDS},'positioning_terms':[],'commercial_observations':[]}
+ if 'INVENT FACTS' in brief:
+  # Claims that the synthetic page does not make, cited to that page as if it did.
+  t['overview']+=' It earns $900 million a year.'
+  for k,v in {'revenue':'$900 million','headcount':'12,000 employees','founder_bio':'Jane Smith, former Example engineer'}.items():
+   t['facts'][k]={'state':'verified','value':v,'period':'2026','evidence_ids':['E001'],'quote':'Example Research reported '+v+'.'}
  return {'schema_version':'1.0','status':'partial','scope':{'company':'Example Research','domain':'https://example.com','geo':'Unspecified','buyer':'Unknown','offer':'Synthetic test','scope_status':'inferred','as_of':today,'window_days':90},'evidence':[e],'target':t,'peers':[],'keywords':[],'signature_concepts':[],'tofu_themes':[],'gaps':['Synthetic fixture; no real peers or observations.'],'timing':{'agent_minutes':None,'supervisor_minutes':None,'corrections':[]},'lead_magnet_pipeline':{'status':'deferred','handoff':{'company':'Example Research','buyer':'Unknown','geo':'Unspecified','peers':[]}}}
 def response(value):return {'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':json.dumps(value)}]}],'usage':{'input_tokens':11,'output_tokens':22,'total_tokens':33}}
 def api(h,p,body=None,secret=None,timeout=45):

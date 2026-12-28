@@ -78,15 +78,19 @@ def runner_preflight():
     import deepdive_engine
     return deepdive_engine.status()
 def citations(x): return ' ['+', '.join(x.get('evidence_ids',[]))+']' if x.get('evidence_ids') else ''
+def state_label(fact):
+    """Reports saved before quotations were checked keep their facts, but not the claim that they were checked."""
+    if fact['state']=='verified':return 'matched to source' if fact.get('check') else 'cited, not checked'
+    return fact['state']
 def md(d):
     s=d['scope']; out=[f"# {s['company']} — Competitor breakdown", f"**{d['status'].upper()}** | As of {s['as_of']} | {s['window_days']}-day social window",f"**Buyer:** {s['buyer']}\n\n**Market:** {s['geo']} ({s['scope_status']})\n\n**Offering:** {s['offer']}"]
     for p in [d['target']]+d['peers']:
         out.extend([f"## {p['name']}",p['overview']+citations(p)])
         if 'fit' in p: out.append('Fit (buyer / offering / market): '+ ' / '.join(str(p['fit'][k])+'/2' for k in ['buyer','offering','market'])+citations(p['fit']))
         for k,v in p['facts'].items():
-            out.append(f"- **{k.replace('_',' ').title()}** — {v['state']}: "+(str(v.get('value')) if v['state']!='unknown' else v.get('reason','Unknown'))+ (' | '+v.get('period','') if v.get('period') else '')+citations(v)+(' | '+v.get('method','') if v.get('method') else ''))
+            out.append(f"- **{k.replace('_',' ').title()}** — {state_label(v)}: "+(str(v.get('value')) if v['state']!='unknown' else v.get('reason','Unknown'))+ (' | '+v.get('period','') if v.get('period') else '')+citations(v)+(' | '+v.get('method','') if v.get('method') else '')+('\n  - Quoted from the source: “'+v['quote']+'”' if v.get('quote') and v['state']!='unknown' else ''))
         if p is d['target'] and p.get('commercial_observations'):
-            out.append('### Reported commercial context (not fiscal revenue or contract value)\n'+'\n'.join('- '+x['status']+': '+x['text']+' | '+x['scope']+' ['+', '.join(x['source_ids'])+']' for x in p['commercial_observations']))
+            out.append('### Reported commercial context (not fiscal revenue or contract value)\n'+'\n'.join('- '+x['status']+': '+x['text']+' | '+x['scope']+' ['+', '.join(x['source_ids'])+']'+(' | Quoted: “'+x['quote']+'”' if x.get('quote') else '') for x in p['commercial_observations']))
         out.append('### Positioning\n'+'\n'.join('- '+i['term']+' ('+i['type']+')'+citations(i) for i in p.get('positioning_terms',[])))
         if 'social_posts' in p:
             out.append('### Social audit\n'+('\n'.join('- '+i['published_on']+' | '+i['platform']+' | '+i['format']+' | '+i['hook']+' | '+i['audience']+' | CTA: '+i['cta']+' | '+i['url']+citations(i)+' | Engagement: '+str(i.get('engagement')) for i in p['social_posts']) or 'No eligible posts verified.'))

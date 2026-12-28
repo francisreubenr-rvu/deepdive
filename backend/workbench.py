@@ -111,7 +111,7 @@ def deepdive_worker(id):
             else:base.ACTIVE[id]=p
     def update(**kw):base.mutate(id,**kw)
     def validate(d,packet):
-        d=dd.bind_sources(d,packet,kind,j['as_of'])
+        d=dd.bind_sources(d,packet,kind,j['as_of'],ctx)
         if isinstance(d.get('clarification'),str):return (d,None,None)
         if kind=='competitor':
             d['timing']['agent_minutes']=round((time.monotonic()-start)/60,2)
