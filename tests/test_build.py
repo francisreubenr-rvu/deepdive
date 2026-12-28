@@ -45,7 +45,7 @@ class PinnedOpenCode(unittest.TestCase):
         import bundle_opencode
 
         self.m = bundle_opencode
-        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.dir = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.dir)
         self.lock = self.archive(b'binary')
 
@@ -97,7 +97,7 @@ class PublicAudit(unittest.TestCase):
         import distribution_asset_audit
 
         self.audit = distribution_asset_audit.audit
-        self.root = pathlib.Path(tempfile.mkdtemp())
+        self.root = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root)
         for part in ('backend', 'native', 'licenses'):
             shutil.copytree(BASE / part, self.root / part, ignore=shutil.ignore_patterns('__pycache__'))
@@ -143,7 +143,7 @@ class NotarizationCheck(unittest.TestCase):
     GOOD = 'CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1\nAuthority=Developer ID Application: A (T)\nTimestamp=1 Jan 2027'
 
     def check(self, info=GOOD, stapled=False, entitlements=''):
-        root = pathlib.Path(tempfile.mkdtemp())
+        root = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, root)
         app, tools = root / 'A.app/Contents/MacOS', root / 'tools'
         app.mkdir(parents=True)
