@@ -430,8 +430,9 @@ def batch_loop():
     while not STOP.wait(2):
         try:BATCHES.tick(batch_start,base.job,cancel_run)
         except Exception as exc:print('Queue warning: '+type(exc).__name__,file=sys.stderr,flush=True)
+WATCH_SECONDS=60
 def watch_loop():
-    while not STOP.wait(60):
+    while not STOP.wait(WATCH_SECONDS):
         try:
             MONITORS.tick_due(max_checks=2)
             change_digest()
@@ -630,7 +631,8 @@ def run_server():
     change_digest()
     srv=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     if not args.no_scheduler:
-        # No unattended model batches in DeepDive.;threading.Thread(target=watch_loop,daemon=True).start()
+        # Page monitors only read public pages the user added. No unattended model batches in DeepDive.
+        threading.Thread(target=watch_loop,daemon=True).start()
         threading.Thread(target=director_loop,daemon=True).start()
     def terminate(sig,frame):
         STOP.set()

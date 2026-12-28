@@ -37,4 +37,5 @@ def worker(model,prompt,cancel,hook):
  if 'FORCE MODEL FAILURE' in prompt or model=='first-free':raise d.Capacity('synthetic model limit')
  return json.dumps(report(prompt))
 d.open_worker=worker
+w.WATCH_SECONDS=.2
 w.run_server()

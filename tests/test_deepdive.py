@@ -27,12 +27,13 @@ class Policy(unittest.TestCase):
   self.assertEqual(d.limits({})['grok_cap'],4)
   for k,v in [('grok_cap',0),('search_cap',17),('free_cap',True)]:
    with self.assertRaises(ValueError):d.limits({k:v})
-class Integration(unittest.TestCase):
+class Server(unittest.TestCase):
+ flags=['--no-scheduler']
  @classmethod
  def setUpClass(cls):
   cls.tmp=tempfile.TemporaryDirectory();root=cls.tmp.name
   env={'HOME':root,'PATH':'/usr/bin:/bin','DEEPDIVE_DATA_DIR':root+'/data','TAVILY_API_KEY':'test-only-tavily','XAI_API_KEY':'test-only-grok','SSL_CERT_FILE':'/etc/ssl/cert.pem'}
-  cls.p=subprocess.Popen([sys.executable,'-B','-u',str(BASE/'tests/fixture_server.py'),str(BASE/'backend'),'--port','0','--no-scheduler'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+  cls.p=subprocess.Popen([sys.executable,'-B','-u',str(BASE/'tests/fixture_server.py'),str(BASE/'backend'),'--port','0',*cls.flags],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
   line=cls.p.stdout.readline();assert line.startswith('FIELDWORK_READY '),line
   cls.url='http://127.0.0.1:'+line.split()[1]
  @classmethod
@@ -49,6 +50,7 @@ class Integration(unittest.TestCase):
    if j['state'] not in ('queued','running'):return j
    time.sleep(.05)
   self.fail('job timeout')
+class Integration(Server):
  def test_01_switch(self):
   j=self.run_job('CUSTOM EMPHASIS: synthetic request')
   self.assertEqual(j['state'],'ready',j)
@@ -78,4 +80,15 @@ class Integration(unittest.TestCase):
   for body in [{'company':'X','provider':'codex','consent':True},{'company':'X','provider':'opencode-deepseek','consent':True}]:
    with self.assertRaises(urllib.error.HTTPError):self.api('/api/runs',body)
   with self.assertRaises(urllib.error.HTTPError):self.api('/api/evidence/synthesize',{})
+class Scheduler(Server):
+ """The same server, started the way the app starts it."""
+ flags=[]
+ def test_07_monitors_are_checked_on_their_own(self):
+  added=self.api('/api/monitors',{'url':'https://example.com/','consent':True})
+  self.assertEqual((added['state'],added['last_checked_at']),('pending',None))
+  for _ in range(100):
+   row=next(m for m in self.api('/api/monitors') if m['id']==added['id'])
+   if row['last_checked_at']:break
+   time.sleep(.05)
+  self.assertEqual((row['state'],row['error']),('baseline',None))
 if __name__=='__main__':unittest.main(verbosity=2)
