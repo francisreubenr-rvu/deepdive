@@ -44,6 +44,8 @@ python3 backend/skill/scripts/validate_dossier.py --self-test
 
 They need no keys, no network and no Mac, and spend no credits: sources, providers and Apple's tools are stand-ins. `test_deepdive.py` runs the real local server from request to report; the others cover the fact check, the page reader, the two search rounds, Grok calls and repairs, exports and the tools around a report, and the build scripts. `node tests/ui.mjs` checks the claim-check form. Building, signing and notarizing still have to be checked on a Mac.
 
+GitHub runs all of this on every pull request, together with the formatting checks (`ruff format`, `ruff check` and `prettier`, settings in the repository). When the native code changes, a Mac there also checks that the app compiles. It does not build, sign or open it.
+
 The previous browser walkthrough was run against the local synthetic fixture server. Its test source is in `qa/ui.mjs`. Install Playwright in this checkout (and Chromium via `npx playwright install chromium`), start the fixture server in an isolated local directory using synthetic keys, and set `DD_ORIGIN` to its printed loopback address before invoking `node qa/ui.mjs`. Full external Grok/Tavily success has not been validated with a recipient's own keys.
 
 ## Repository boundaries
