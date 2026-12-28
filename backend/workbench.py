@@ -62,6 +62,12 @@ def busy():
     return bool(DD_ACTIVE) or run_busy() or DIRECTOR.busy()
 
 
+# Research Director reads facts by matching sentence patterns, and it recognised 2 of 12 ordinary company sentences.
+# It is hidden until a model proposes the facts and factcheck.py checks them. True brings it back, with everything
+# that was saved in it.
+SHOW_DIRECTOR = False
+
+
 def available_providers():
     return [
         {
@@ -745,6 +751,7 @@ class Handler(base.Handler):
                         'default_provider': DEFAULT_PROVIDER,
                         'dependencies': dependencies(),
                         'discovery': retrieval.discovery_options(),
+                        'director': SHOW_DIRECTOR,
                     },
                 )
             if p == '/api/evidence/stats':
@@ -836,6 +843,8 @@ class Handler(base.Handler):
                     ),
                 )
             if p == '/api/director/start':
+                if not SHOW_DIRECTOR:
+                    raise ValueError('Research Director is switched off in this version. Saved work is kept.')
                 with LOCK:
                     if busy():
                         return self.reply(409, {'error': 'One research job is already active.'})

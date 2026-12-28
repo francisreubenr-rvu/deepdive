@@ -1287,6 +1287,9 @@ function render(d, id) {
   try {
     engineConfig = await api('/api/config');
     token = engineConfig.csrf;
+    document
+      .querySelectorAll('#open-director, [data-workspace="director"]')
+      .forEach((b) => (b.hidden = !engineConfig.director));
     $('#engine').value = 'deepdive';
     updateEngine();
     const jobs = await api('/api/runs');

@@ -108,6 +108,20 @@ class Tools(Server):
         self.assertEqual([d['id'] for d in self.api('/api/config')['discovery']], ['github', 'tavily'])
 
 
+class HiddenDirector(Server):
+    def test_no_new_investigation_can_start_and_saved_ones_are_readable(self):
+        self.assertIs(self.api('/api/config')['director'], False)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.api('/api/director/start', {'plan': {}, 'consent': True})
+        self.assertIn('switched off', json.load(caught.exception)['error'])
+        self.assertEqual(self.api('/api/director/jobs'), [])
+
+    def test_the_page_starts_without_its_buttons(self):
+        page = (BASE / 'backend/public/index.html').read_text()
+        for button in re.findall(r'<button[^>]*(?:open-director|data-workspace="director")[^>]*>', page):
+            self.assertIn(' hidden>', button)
+
+
 class Shipped(unittest.TestCase):
     def test_every_backend_module_is_used(self):
         backend, seen, todo = BASE / 'backend', set(), ['workbench']

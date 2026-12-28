@@ -50,7 +50,7 @@ function setTab(tab) {
 document.querySelectorAll('[data-workspace]').forEach((b) => {
   b.onclick = () => setTab(b.dataset.workspace);
   b.addEventListener('keydown', (e) => {
-    const tabs = [...document.querySelectorAll('[data-workspace]')];
+    const tabs = [...document.querySelectorAll('[data-workspace]')].filter((t) => !t.hidden);
     const i = tabs.indexOf(b);
     const move =
       e.key === 'ArrowRight'
