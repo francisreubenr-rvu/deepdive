@@ -1,6 +1,6 @@
 """The page reader: what text it sees, which addresses it opens, and what it says when it cannot."""
 
-import email.message, pathlib, sys, tempfile, unittest
+import os, email.message, pathlib, sys, tempfile, unittest
 from unittest.mock import patch
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
@@ -276,11 +276,12 @@ class ReasonsForUnreadPages(unittest.TestCase):
         seen = {}
         with (
             tempfile.TemporaryDirectory() as folder,
+            patch.dict(os.environ, {'TAVILY_API_KEY': 'test-only'}),
             patch.object(d, 'http_json', lambda *a, **k: {'results': rows}),
             patch.object(m, '_read', site.read),
         ):
             run = d.Run(
-                {'as_of': '2026-12-28', 'search_cap': 1, 'groq_cap': 1, 'allow_fallback': False},
+                {'as_of': '2026-12-28', 'search_cap': 1, 'call_cap': 1},
                 lambda **kw: seen.update(kw),
                 lambda: False,
                 None,

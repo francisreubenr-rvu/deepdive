@@ -1,6 +1,6 @@
 """Two rounds of searching, what the writer is given to read, and what it is told it can do."""
 
-import json, pathlib, re, sys, tempfile, unittest
+import json, os, pathlib, re, sys, tempfile, unittest
 from unittest.mock import patch
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
@@ -9,7 +9,11 @@ import deepdive_engine as d
 import factcheck
 import passages
 import pipelines
+import providers
 import server
+
+# Stand-in keys, so that no real one from the shell is read.
+KEYS = {name: '' for name in d.credentials.STORED} | {'GROQ_API_KEY': 'test-only-groq', 'TAVILY_API_KEY': 'test-only'}
 
 WEATHER = ' '.join(f'Paragraph {i} describes the weather in town at some length.' for i in range(900))
 PLAN = [f'Acme topic {i}' for i in range(8)]
@@ -27,23 +31,22 @@ class Research:
             'website': 'acme.com',
             'market': '',
             'kind': 'competitor',
-            'groq_model': 'openai/gpt-oss-120b',
-            'groq_cap': 12,
+            'route': [{'provider': 'groq', 'model': 'openai/gpt-oss-120b'}],
+            'call_cap': 12,
             'free_cap': 4,
             'search_cap': 8,
-            'allow_fallback': True,
             'research_brief': '',
             'as_of': '2026-12-28',
             **job,
         }
 
-        def stream(host, path, body, secret, seconds, cancel):
+        def stream(host, path, body, headers, seconds, cancel):
             prompt = body['messages'][1]['content']
             self.groq.append(prompt)
             text = again if len(self.groq) > 1 else json.dumps({'queries': plan or PLAN})
             if isinstance(text, Exception):
                 raise text
-            return {'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}
+            return {'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}, None
 
         def search(host, path, body=None, *a, **k):
             q = body['query']
@@ -61,9 +64,10 @@ class Research:
 
         with (
             tempfile.TemporaryDirectory() as folder,
+            patch.dict(os.environ, KEYS),
             patch.object(d, 'binary', lambda: None),
             patch.object(d, 'WINDOW', 0.05),
-            patch.object(d, 'http_chat', stream),
+            patch.object(providers, 'http_chat', stream),
             patch.object(d, 'http_json', search),
             patch.object(d.monitoring, 'fetch_public_text', fetch),
         ):
@@ -85,7 +89,7 @@ class TwoRounds(unittest.TestCase):
 
     def test_the_approved_limits_hold(self):
         r = Research(again=json.dumps({'peers': [], 'queries': [f'Bolt fact {i}' for i in range(30)]}))
-        self.assertEqual((len(r.asked), r.run.searches, r.run.groq_calls), (8, 8, 2))
+        self.assertEqual((len(r.asked), r.run.searches, r.run.calls), (8, 8, 2))
         self.assertEqual(len(r.opened), d.OPEN_LIMIT)
 
     def test_new_results_are_opened_before_leftovers(self):
@@ -93,18 +97,15 @@ class TwoRounds(unittest.TestCase):
         self.assertTrue(all('acme-topic' in u for u in r.opened[:12]))
         self.assertEqual(sum('bolt-robotics' in u for u in r.opened[12:17]), 5)
 
-    def test_groq_keeps_its_calls_for_the_report(self):
-        for job, calls in (
-            ({'groq_cap': 3}, 1),
-            ({'groq_cap': 3, 'allow_fallback': False}, 2),
-            ({'groq_cap': 1, 'allow_fallback': False}, 1),
-        ):
-            r = Research(**job)
-            self.assertEqual((r.run.groq_calls, len(r.asked)), (calls, 8), job)
+    def test_calls_are_kept_for_the_report(self):
+        # A sectioned competitor report takes eight calls, so a second plan needs a cap of ten.
+        for cap, calls in ((1, 1), (9, 1), (10, 2)):
+            r = Research(call_cap=cap)
+            self.assertEqual((r.run.calls, len(r.asked)), (calls, 8), cap)
 
     def test_a_small_search_allowance_is_spent_in_one_round(self):
         r = Research(search_cap=3)
-        self.assertEqual((r.asked, r.run.groq_calls), (PLAN[:3], 1))
+        self.assertEqual((r.asked, r.run.calls), (PLAN[:3], 1))
 
     def test_the_first_plan_is_used_when_the_second_look_fails(self):
         for again in ('not json', '{"queries": "x"}', '{"queries": ["https://acme.com/x"]}', d.EngineError('down')):
@@ -113,7 +114,7 @@ class TwoRounds(unittest.TestCase):
 
     def test_no_second_look_after_the_search_provider_stops(self):
         r = Research(fail=(2,))
-        self.assertEqual((len(r.asked), r.run.groq_calls, r.error), (2, 1, None))
+        self.assertEqual((len(r.asked), r.run.calls, r.error), (2, 1, None))
         self.assertIsInstance(Research(fail=(1,)).error, d.EngineError)
 
     def test_stopping_ends_the_second_look(self):
@@ -170,9 +171,9 @@ class Passages(unittest.TestCase):
     def test_a_quotation_is_checked_against_the_whole_page(self):
         r = Research(page=lambda url: self.PAGE, search_cap=1)
         seen = {}
-        with patch.object(r.run, 'groq', lambda *a: '{}'):
+        with patch.object(r.run, 'chat', lambda *a, **k: '{}'):
             r.run.models = []
-            r.run.tpm = 250_000
+            r.run.tpm['groq'] = 250_000
             r.run.synth('TASK', lambda doc, packet: seen.update(packet) or doc)
         page = seen['E001']
         self.assertTrue(factcheck.locate('Paragraph 200 describes the weather in town at some length.', page))

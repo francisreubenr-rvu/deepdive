@@ -87,16 +87,18 @@ class Policy(unittest.TestCase):
         self.assertTrue(director_discovery._url('https://www.sk-ii.com/products/sk-ii/essence'))
 
     def test_caps(self):
-        self.assertEqual(d.limits({})['groq_cap'], 12)
+        self.assertEqual(d.limits({})['call_cap'], 12)
         for cap in (1, 20):
-            self.assertEqual(d.limits({'groq_cap': cap})['groq_cap'], cap)
-        for k, v in [('groq_cap', 0), ('groq_cap', 21), ('search_cap', 17), ('free_cap', True)]:
+            self.assertEqual(d.limits({'call_cap': cap})['call_cap'], cap)
+        for k, v in [('call_cap', 0), ('call_cap', 21), ('search_cap', 17), ('free_cap', True)]:
             with self.assertRaises(ValueError):
                 d.limits({k: v})
 
 
 class Server(unittest.TestCase):
     flags = ['--no-scheduler']
+    keys = {'TAVILY_API_KEY': 'test-only-tavily', 'GROQ_API_KEY': 'test-only-groq'}
+    use_free = True
 
     @classmethod
     def setUpClass(cls):
@@ -106,9 +108,8 @@ class Server(unittest.TestCase):
             'HOME': root,
             'PATH': '/usr/bin:/bin',
             'DEEPDIVE_DATA_DIR': root + '/data',
-            'TAVILY_API_KEY': 'test-only-tavily',
-            'GROQ_API_KEY': 'test-only-groq',
             'SSL_CERT_FILE': '/etc/ssl/cert.pem',
+            **cls.keys,
         }
         cls.p = subprocess.Popen(
             [
@@ -129,6 +130,8 @@ class Server(unittest.TestCase):
         line = cls.p.stdout.readline()
         assert line.startswith('FIELDWORK_READY '), line
         cls.url = 'http://127.0.0.1:' + line.split()[1]
+        if cls.use_free:
+            cls().api('/api/providers', {'providers': [], 'use_free': True})
 
     @classmethod
     def tearDownClass(cls):
@@ -152,7 +155,7 @@ class Server(unittest.TestCase):
         ) as r:
             return json.load(r)
 
-    def run_job(self, brief, allow=True, cap=12):
+    def run_job(self, brief, cap=12, **more):
         j = self.api(
             '/api/runs',
             {
@@ -162,10 +165,10 @@ class Server(unittest.TestCase):
                 'provider': 'deepdive',
                 'research_brief': brief,
                 'consent': True,
-                'allow_fallback': allow,
                 'search_cap': 1,
                 'free_cap': 10,
-                'groq_cap': cap,
+                'call_cap': cap,
+                **more,
             },
         )
         for _ in range(240):
@@ -180,7 +183,7 @@ class Integration(Server):
     def test_01_switch(self):
         j = self.run_job('CUSTOM EMPHASIS: synthetic request')
         self.assertEqual(j['state'], 'ready', j)
-        self.assertEqual(j['groq_calls'], 1)
+        self.assertEqual(j['ai_calls'], 1)
         self.assertEqual(j['free_calls'], 2)
         self.assertEqual([x['state'] for x in j['routes']], ['completed', 'limited', 'completed'])
         r = self.api('/api/runs/' + j['id'] + '/dossier.json')
@@ -191,18 +194,23 @@ class Integration(Server):
         j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE')
         self.assertEqual(j['state'], 'ready', j)
         # One plan, then the five sections that a report with no peers has.
-        self.assertEqual(j['groq_calls'], 6)
+        self.assertEqual(j['ai_calls'], 6)
         self.assertEqual(j['routes'][-1]['provider'], 'Groq')
 
-    def test_03_no_fallback(self):
-        j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE', False)
-        self.assertEqual(j['state'], 'failed', j)
-        self.assertEqual(j['groq_calls'], 1)
+    def test_03_a_provider_turned_off_is_not_called(self):
+        off = [{'id': 'groq', 'enabled': False}]
+        self.api('/api/providers', {'providers': off, 'use_free': True})
+        try:
+            j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE')
+        finally:
+            self.api('/api/providers', {'providers': [{'id': 'groq', 'enabled': True}], 'use_free': True})
+        self.assertEqual((j['state'], j['ai_calls'], j['route']), ('failed', 0, []), j)
+        self.assertIn('No AI provider is available', j['detail'])
 
     def test_04_cap(self):
-        j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE', True, 1)
+        j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE', 1)
         self.assertEqual(j['state'], 'failed', j)
-        self.assertEqual(j['groq_calls'], 1)
+        self.assertEqual(j['ai_calls'], 1)
 
     def test_06_invented_facts_are_not_reported(self):
         j = self.run_job('CUSTOM EMPHASIS: INVENT FACTS')
@@ -220,7 +228,7 @@ class Integration(Server):
 
     def test_04b_a_failed_groq_call_is_not_sent_again(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE, FORCE GROQ FAILURE')
-        self.assertEqual((j['state'], j['groq_calls']), ('failed', 2), j)  # one plan, one fallback
+        self.assertEqual((j['state'], j['ai_calls']), ('failed', 2), j)  # one plan, one section
 
     def test_04c_a_rejected_answer_is_repaired_with_the_reason(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE ONE REPAIR')
@@ -250,6 +258,7 @@ class Integration(Server):
         with urllib.request.urlopen(self.url + '/', timeout=8) as f:
             page = f.read().decode()
         self.assertIn('may keep what you type here and use it to improve the model', page)
+        self.assertIn('id="data-use" hidden', page)  # shown by the page only when free models are on
         self.assertLess(page.index('id="data-use"'), page.index('id="usage"'))
 
 

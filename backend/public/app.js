@@ -37,6 +37,7 @@ function view(name) {
   if (name === 'history') historyList();
   if (name === 'new') {
     homeReports();
+    loadRoute();
     if (typeof refreshChangeHome === 'function') refreshChangeHome();
   }
   if (name === 'method' && typeof workspaceLoad === 'function') workspaceLoad();
@@ -118,11 +119,58 @@ $('#dd-message').oninput = () => {
   $('#usage').checked = false;
   ddRenderBrief();
 };
-['dd-groq', 'dd-search', 'dd-free', 'dd-fallback', 'company', 'website', 'market', 'pipeline'].forEach((id) =>
+['dd-search', 'dd-free', 'company', 'website', 'market', 'source-urls', 'pipeline'].forEach((id) =>
   $('#' + id).addEventListener('input', () => {
     $('#usage').checked = false;
   }),
 );
+['dd-search', 'research-request-cap'].forEach((id) => $('#' + id).addEventListener('input', showRoute));
+
+let providerSettings = null;
+// The providers a run would use, in order, named as the person knows them.
+function routeNames(s) {
+  return (s?.providers || []).filter((p) => p.enabled && p.key_present).map((p) => p.label);
+}
+function searchName(s) {
+  if (s?.tavily) return 'Tavily';
+  return (s?.providers || []).find((p) => p.enabled && p.key_present && p.search)?.label;
+}
+function consentWords(s, calls, searches) {
+  const names = routeNames(s);
+  const search = searchName(s);
+  const shared = [...names, ...(s?.tavily ? ['Tavily'] : [])];
+  return (
+    'I approve up to ' +
+    calls +
+    ' AI calls and ' +
+    searches +
+    ' web searches, and sharing my public research brief and public source excerpts with ' +
+    (shared.join(', ') || 'no paid provider') +
+    (s?.use_free ? ' and free OpenCode models, some of which may use it to improve their models' : '') +
+    '.' +
+    (search ? '' : ' No web search is available, so only the official website and the pages I list are read.')
+  );
+}
+function showRoute() {
+  const s = providerSettings;
+  if (!s) return;
+  const steps = [...(s.use_free ? ['free OpenCode models (writing only)'] : []), ...routeNames(s)];
+  const search = searchName(s);
+  $('#run-route').textContent = steps.length
+    ? 'This run uses, in order: ' +
+      steps.join(', then ') +
+      '. Web search: ' +
+      (search ? (search === 'Tavily' ? 'Tavily' : search + "'s own search") : 'none') +
+      '.'
+    : 'No provider is ready. Add a key in Settings, or turn on free models in Workspace, Engines & method.';
+  $('#data-use').hidden = !s.use_free;
+  $('#consent-text').textContent = consentWords(s, $('#research-request-cap').value, $('#dd-search').value);
+}
+async function loadRoute() {
+  providerSettings = await api('/api/providers');
+  showRoute();
+  updateEngine();
+}
 $('#research').onsubmit = async (e) => {
   e.preventDefault();
   $('#form-message').textContent = '';
@@ -139,11 +187,13 @@ $('#research').onsubmit = async (e) => {
       market: $('#market').value,
       research_brief: brief,
       consent: $('#usage').checked,
-      groq_model: $('#dd-groq').value,
-      groq_cap: Number($('#research-request-cap').value),
+      call_cap: Number($('#research-request-cap').value),
       search_cap: Number($('#dd-search').value),
       free_cap: Number($('#dd-free').value),
-      allow_fallback: $('#dd-fallback').checked,
+      source_urls: $('#source-urls')
+        .value.split('\n')
+        .map((x) => x.trim())
+        .filter(Boolean),
     });
     openJob(j);
   } catch (e) {
@@ -1292,6 +1342,7 @@ function render(d, id) {
       .forEach((b) => (b.hidden = !engineConfig.director));
     $('#engine').value = 'deepdive';
     updateEngine();
+    await loadRoute();
     const jobs = await api('/api/runs');
     const active = jobs.find((j) => ['queued', 'running'].includes(j.state));
     if (active) openJob(active);
@@ -1315,11 +1366,15 @@ function fwRunProgress(j) {
   if (j.request_cap) row('Dispatch ceiling', String(j.request_cap));
   if (num(j.dispatches_used)) row('Dispatches used', String(j.dispatches_used));
   if (j.provider === 'deepdive') {
-    row('Groq calls', (j.groq_calls || 0) + ' / ' + j.groq_cap);
+    // Runs saved by the Groq-only versions kept these counts under other names.
+    row('AI calls', (j.ai_calls ?? j.groq_calls ?? 0) + ' / ' + (j.call_cap ?? j.groq_cap));
     row('Free worker attempts', (j.free_calls || 0) + ' / ' + j.free_cap);
-    row('Tavily calls', (j.searches || 0) + ' / ' + j.search_cap);
-    row('Routing history', (j.routes || []).map((r) => r.model + ' — ' + r.state).join(' · '));
-    row('Cost', 'Groq/Tavily credits or charges; free OpenCode only');
+    row('Web searches', (j.searches || 0) + ' / ' + j.search_cap);
+    row(
+      'Routing history',
+      (j.routes || []).map((r) => [r.provider, r.model].filter(Boolean).join(' ') + ': ' + r.state).join(' · '),
+    );
+    row('Cost', 'Your providers may consume credits or charge for these calls');
   } else row('Cost', 'Local only');
   if (j.validation || j.validation_status) row('Validation', fwString(j.validation || j.validation_status));
 }
@@ -1385,10 +1440,10 @@ $('#pipeline').onchange = () => {
 };
 
 function updateEngine() {
-  const ready = engineConfig?.providers?.[0]?.available;
+  const ready = routeNames(providerSettings).length || providerSettings?.use_free;
   $('#engine-notice').textContent = ready
-    ? 'Keys supplied. Free catalog and provider access are checked during research.'
-    : 'Open Settings and paste your Groq and Tavily keys, then reopen DeepDive.';
+    ? 'Ready. Provider access is checked during research.'
+    : 'Open Settings and paste a key for any one provider, then reopen DeepDive.';
 }
 $('#engine').onchange = () => {
   $('#usage').checked = false;

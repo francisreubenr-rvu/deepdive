@@ -6,6 +6,7 @@ import sys, shutil
 # Top-level runtime modules are supplied by project code. Extra files, examples and extensionless files are NOT swept up.
 PATHS = [
     'deepdive_engine.py',
+    'providers.py',
     'factcheck.py',
     'director.py',
     'director_discovery.py',

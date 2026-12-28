@@ -29,9 +29,7 @@ class BuildModes(unittest.TestCase):
         smoke = app.split('func smokeSettings()')[1].split('func fixtureClick(')[0]
         window = app.split('@objc func openSettings()')[1].split('@objc func saveSettings()')[0]
         for field in set(re.findall(r'=(prefs(?!Window)\w+)', smoke)):
-            self.assertIn(field + '=', window, field + ' is never created by the Settings window')
-        titles = re.search(r'addItems\(withTitles:\[(.*?)\]\)', window)[1].count('"') // 2
-        self.assertTrue(all(int(i) < titles for i in re.findall(r'selectItem\(at:(\d+)\)', smoke)))
+            self.assertRegex(window, field + r'(\[kind\])?=', field + ' is never created by the Settings window')
         self.assertNotIn('codex', smoke)
 
     def test_opencode_keeps_its_publisher_signature(self):

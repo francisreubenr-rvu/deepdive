@@ -1,11 +1,28 @@
-"""Calls to Groq and the repair of answers that fail the checks. A local server stands in for the provider."""
+"""Calls to a provider and the repair of answers that fail the checks. A local server stands in for the provider."""
 
 import http.client, http.server, json, os, pathlib, sys, tempfile, threading, time, unittest
 from unittest.mock import patch
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE / 'backend'))
+import credentials
 import deepdive_engine as d
+import providers
+
+# No real key from the shell may reach a test. These stand in while this module's tests run.
+ENV = patch.dict(os.environ)
+
+
+def setUpModule():
+    ENV.start()
+    for name in credentials.STORED:
+        os.environ.pop(name, None)
+    os.environ.update(GROQ_API_KEY='test-only-groq', DEEPSEEK_API_KEY='test-only-deepseek')
+    os.environ.update(TAVILY_API_KEY='test-only-tavily')
+
+
+def tearDownModule():
+    ENV.stop()
 
 
 def completion(content='{"queries":[]}', finish='stop', **more):
@@ -50,7 +67,7 @@ class Provider:
 
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
     def __enter__(self):
         port = self.server.server_port
@@ -68,14 +85,16 @@ class Provider:
         self.server.server_close()
 
 
-def run(folder, **job):
+GROQ = [{'provider': 'groq', 'model': 'openai/gpt-oss-120b'}]
+
+
+def run(folder, model='openai/gpt-oss-120b', **job):
     seen = {}
     j = {
-        'groq_model': 'openai/gpt-oss-120b',
-        'groq_cap': 4,
+        'route': [{'provider': 'groq', 'model': model}],
+        'call_cap': 4,
         'free_cap': 4,
         'search_cap': 2,
-        'allow_fallback': True,
         'research_brief': '',
         'as_of': '2026-12-28',
         **job,
@@ -94,6 +113,10 @@ def run(folder, **job):
     return r, seen
 
 
+def ask(r, prompt='x', purpose='planning', maximum=100):
+    return r.chat('groq', prompt, purpose, maximum, 'low' if 'planning' in purpose else 'medium')
+
+
 class GroqCalls(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -102,12 +125,12 @@ class GroqCalls(unittest.TestCase):
     def test_the_request_and_the_answer_follow_the_chat_completions_shape(self):
         with Provider(0.6, ANSWER) as p:
             r, _ = run(self.tmp.name)
-            self.assertEqual(r.groq('Plan', 'planning', 1600), '{"queries":[]}')
+            self.assertEqual(ask(r, 'Plan', maximum=1600), '{"queries":[]}')
         body = p.bodies[0]
         self.assertEqual(body['messages'][0]['role'], 'system')
         self.assertEqual(body['messages'][1], {'role': 'user', 'content': 'Plan'})
         self.assertNotIn('stream', body)
-        self.assertEqual(r.usage, [{'input_tokens': 5, 'output_tokens': 7, 'total_tokens': 12}])
+        self.assertEqual(r.usage, [{'provider': 'Groq', 'input_tokens': 5, 'output_tokens': 7, 'total_tokens': 12}])
 
     def test_reasoning_is_limited_only_where_the_model_accepts_it(self):
         for model, purpose, effort, room in (
@@ -116,22 +139,22 @@ class GroqCalls(unittest.TestCase):
             ('llama-3.3-70b-versatile', 'planning', None, 100),
         ):
             with Provider(ANSWER) as p:
-                run(self.tmp.name, groq_model=model)[0].groq('x', purpose, 100)
+                ask(run(self.tmp.name, model=model)[0], purpose=purpose)
             self.assertEqual(p.bodies[0].get('reasoning_effort'), effort)
             self.assertEqual(p.bodies[0]['max_completion_tokens'], room)
             self.assertEqual(p.bodies[0].get('include_reasoning'), False if effort else None)
 
     def test_model_ids_keep_their_provider_prefix(self):
-        self.assertEqual(d.groq_model('openai/gpt-oss-120b'), 'openai/gpt-oss-120b')
+        self.assertEqual(providers.model_id('openai/gpt-oss-120b'), 'openai/gpt-oss-120b')
         for bad in ('whisper-large-v3', 'a b', 'OPENAI/x', '', 5):
             with self.assertRaises(ValueError):
-                d.groq_model(bad)
+                providers.model_id(bad)
 
     def test_the_whole_call_has_a_deadline(self):
         with Provider(20) as p, patch.object(d, 'PLAN_SECONDS', 0.5):
             start = time.monotonic()
             with self.assertRaisesRegex(d.EngineError, 'did not finish.*not sent again'):
-                run(self.tmp.name)[0].groq('x', 'planning', 100)
+                ask(run(self.tmp.name)[0])
         self.assertLess(time.monotonic() - start, 5)
         self.assertEqual(len(p.bodies), 1)
 
@@ -141,13 +164,13 @@ class GroqCalls(unittest.TestCase):
             began = time.monotonic()
             r.cancel = lambda: time.monotonic() - began > 0.4
             with self.assertRaises(d.Stopped):
-                r.groq('x', 'planning', 100)
+                ask(r)
         self.assertLess(time.monotonic() - began, 5)
 
     def test_a_dropped_connection_is_reported_and_not_resent(self):
         with Provider(ANSWER[:40]) as p:
             with self.assertRaisesRegex(d.EngineError, 'ended before its answer was complete.*not sent again'):
-                run(self.tmp.name)[0].groq('x', 'planning', 100)
+                ask(run(self.tmp.name)[0])
         self.assertEqual(len(p.bodies), 1)
 
     def test_provider_outcomes(self):
@@ -159,7 +182,7 @@ class GroqCalls(unittest.TestCase):
             (completion(content=None), d.EngineError, 'returned no text'),
         ):
             with Provider(step), self.assertRaisesRegex(kind, words):
-                run(self.tmp.name)[0].groq('x', 'planning', 100)
+                ask(run(self.tmp.name)[0])
         error = json.dumps({'error': {'message': 'secret detail', 'type': 'invalid_request_error'}})
         for status, kind in (
             (429, d.Capacity),
@@ -169,14 +192,14 @@ class GroqCalls(unittest.TestCase):
             (500, d.EngineError),
         ):
             with Provider(error, status=status) as p, self.assertRaises(kind) as caught:
-                run(self.tmp.name)[0].groq('x', 'planning', 100)
+                ask(run(self.tmp.name)[0])
             self.assertNotIn('secret', str(caught.exception))
             self.assertEqual(len(p.bodies), 1)
 
     def test_a_connection_that_never_opens_sends_nothing(self):
         with patch.object(d.http.client.HTTPSConnection, 'connect', side_effect=OSError) as connect:
             with self.assertRaisesRegex(d.EngineError, 'Nothing was sent'):
-                run(self.tmp.name)[0].groq('x', 'planning', 100)
+                ask(run(self.tmp.name)[0])
         self.assertEqual(connect.call_count, 2)
 
 
@@ -190,7 +213,7 @@ class ClaimChecks(unittest.TestCase):
         ):
             r, _ = run(folder, company='Acme', kind='verification')
             r.claims, prompts = [self.CLAIM], []
-            r.groq = lambda prompt, *a: prompts.append(prompt) or answer
+            r.chat = lambda pid, prompt, *a, **k: prompts.append(prompt) or answer
             return r.plan(), prompts[0]
 
     def test_the_planner_is_told_which_claims_to_look_for(self):
@@ -220,8 +243,8 @@ class Repairs(unittest.TestCase):
                 raise out
             return out
 
-        def answer(prompt, purpose, maximum):
-            r.groq_calls += 1
+        def answer(pid, prompt, purpose, maximum, effort, section=False):
+            r.calls += 1
             r.routes.append({'state': 'reserved'})
             calls.append(prompt)
             out = groq[len(calls) - 1]
@@ -241,8 +264,9 @@ class Repairs(unittest.TestCase):
             patch.object(d, 'GLOBAL_DEADLINE', 0),
         ):
             r, _ = run(folder, **job)
-            r.tpm = 250_000  # room for the whole report in one request
-            r.models, r.groq, self.run_ = ['a-free', 'b-free'], answer, r
+            if r.route:
+                r.tpm['groq'] = 250_000  # room for the whole report in one request
+            r.models, r.chat, self.run_ = ['a-free', 'b-free'], answer, r
             try:
                 return r.synth('TASK', validate), prompts, calls
             except d.EngineError as exc:
@@ -283,11 +307,11 @@ class Repairs(unittest.TestCase):
         self.assertEqual((str(out), len(calls)), ('timed out', 1))
 
     def test_the_groq_allowance_still_holds(self):
-        out, _, calls = self.synth(['{}', '{}'], ['{}', '{"fixed": 1}'], groq_cap=1)
+        out, _, calls = self.synth(['{}', '{}'], ['{}', '{"fixed": 1}'], call_cap=1)
         self.assertEqual(len(calls), 1)
-        out, _, calls = self.synth(['{}', '{}'], ['{"fixed": 1}'], allow_fallback=False)
+        out, _, calls = self.synth(['{}', '{}'], ['{"fixed": 1}'], route=[], use_free=True)
         self.assertEqual(calls, [])
-        self.assertIn('not authorized', str(out))
+        self.assertIn('No AI provider is available', str(out))
 
 
 SLUGS = ('acme', 'alpha-labs', 'bravo-labs', 'cobalt-labs', 'delta-labs', 'ember-labs')
@@ -453,7 +477,7 @@ class Limited:
     def __init__(self, limit=8000, fault=lambda section, attempt: None, window=0.2, header=True):
         outer = self
         self.limit, self.window = limit, window
-        self.calls, self.statuses, spent, seen = [], [], [], {}
+        self.calls, self.statuses, self.models, spent, seen = [], [], [], [], {}
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -463,7 +487,8 @@ class Limited:
                 outer.statuses.append(status)
                 self.send_response(status)
                 if header:
-                    self.send_header('x-ratelimit-limit-tokens', str(outer.limit))
+                    if outer.models[-1].startswith('openai/'):
+                        self.send_header('x-ratelimit-limit-tokens', str(outer.limit))
                 for k, v in headers.items():
                     self.send_header(k.replace('_', '-'), v)
                 self.send_header('Content-Length', str(len(data)))
@@ -473,13 +498,20 @@ class Limited:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 prompt = body['messages'][-1]['content']
-                estimate = d.tokens(''.join(m['content'] for m in body['messages'])) + body['max_completion_tokens']
+                # Only Groq states a limit here. DeepSeek, which names its field max_tokens, has none.
+                groq = 'max_completion_tokens' in body
+                maximum = body['max_completion_tokens' if groq else 'max_tokens']
+                estimate = d.tokens(''.join(m['content'] for m in body['messages'])) + maximum
+                outer.models.append(body['model'])
                 first = prompt.split('\n', 1)[0]
                 section = first.removeprefix('SECTION: ') if first.startswith('SECTION: ') else 'report'
                 section = 'planning' if first.startswith('Plan ') else section
                 seen[section] = seen.get(section, 0) + 1
                 outer.calls.append((section, estimate, prompt))
                 said = fault(section, seen[section])
+                if not groq:
+                    reply = said if isinstance(said, str) else json.dumps(answer(prompt))
+                    return self.send(200, completion(reply, usage={'total_tokens': estimate}).encode())
                 if said == 'drop':
                     self.close_connection = True
                     return
@@ -495,7 +527,7 @@ class Limited:
 
         self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
     def __enter__(self):
         port = self.server.server_port
@@ -536,11 +568,10 @@ def research(server, kind='competitor', claims=(), **more):
             'kind': kind,
             'as_of': '2026-12-28',
             'state': 'queued',
-            'groq_model': 'openai/gpt-oss-120b',
-            'groq_cap': 12,
+            'route': GROQ,
+            'call_cap': 12,
             'free_cap': 1,
             'search_cap': 8,
-            'allow_fallback': True,
             'research_brief': '',
             **more,
         }
@@ -598,7 +629,7 @@ class Sections(unittest.TestCase):
             self.assertEqual(c['facts']['established']['state'], 'verified', c['name'])
         self.assertEqual({e['kind'] for e in r['evidence']}, {'official_company'})
         self.assertLessEqual({e['url'] for e in r['evidence']}, set(URLS))
-        self.assertEqual(done['groq_calls'], 10)
+        self.assertEqual(done['ai_calls'], 10)
         self.assertEqual(len(done['unread_pages']), 12)  # 36 found, 24 opened
 
     def test_a_specialist_report_is_written_in_sections(self):
@@ -645,12 +676,12 @@ class Sections(unittest.TestCase):
         self.assertEqual(s.sections().count('peers'), 2)
 
     def test_a_long_rate_limit_is_not_waited_for(self):
-        def long_wait(host, code, retry_after=None, real=d.check_status):
+        def long_wait(host, code, retry_after=None, real=providers.check_status):
             real(host, code, '3600' if code == 429 else retry_after)
 
         with (
             Limited(fault=lambda name, n: 429 if name == 'peers' else None) as s,
-            patch.object(d, 'check_status', long_wait),
+            patch.object(providers, 'check_status', long_wait),
         ):
             done = research(s)
         self.assertEqual(s.sections(), ['scope and target', 'commercial observations', 'peers'])
@@ -681,12 +712,12 @@ class Sections(unittest.TestCase):
 
     def test_the_allowance_running_out_leaves_a_partial_report(self):
         with Limited() as s:
-            done = research(s, groq_cap=5)  # one plan and four sections
+            done = research(s, call_cap=5)  # one plan and four sections
         r = done['report']
-        self.assertEqual((done['state'], done['groq_calls'], r['status']), ('ready', 5, 'partial'), done)
+        self.assertEqual((done['state'], done['ai_calls'], r['status']), ('ready', 5, 'partial'), done)
         self.assertEqual((len(r['peers']), r['keywords']), (5, []))
         self.assertIn('The section on keywords and awareness themes could not be written.', r['gaps'])
-        self.assertIn('Writing stopped early: Groq request allowance reached.', r['gaps'])
+        self.assertIn('Writing stopped early: AI call allowance reached.', r['gaps'])
 
     def test_a_first_section_that_cannot_be_written_fails_the_run(self):
         with Limited(fault=lambda name, n: '{}' if name == 'scope and target' else None) as s:
@@ -701,6 +732,21 @@ class Sections(unittest.TestCase):
         self.assertEqual(s.sections(), ['scope and target', 'commercial observations', 'peers'])
         self.assertEqual((done['state'], done['report']['status']), ('ready', 'partial'), done)
         self.assertIn('not sent again', ' '.join(done['report']['gaps']))
+
+    def test_the_next_provider_writes_the_remaining_sections(self):
+        both = GROQ + [{'provider': 'deepseek', 'model': 'deepseek-flash'}]
+        with Limited(fault=lambda name, n: 'drop' if (name, n) == ('peers', 1) else None) as s:
+            done = research(s, route=both)
+        self.assertEqual((done['state'], done['report']['status']), ('ready', 'complete'), done)
+        # Groq wrote two sections and lost the third. DeepSeek took it and everything after it.
+        self.assertEqual(s.models.count('openai/gpt-oss-120b'), 5)  # two plans, then three sections
+        self.assertEqual(s.sections().count('scope and target'), 1)
+        self.assertEqual(s.sections().count('peers'), 2)
+        dropped = next(r for r in done['routes'] if r['state'] == 'failed')
+        self.assertEqual(dropped['provider'], 'Groq')
+        self.assertIn('may have been billed', dropped['reason'])
+        after = done['routes'][done['routes'].index(dropped) + 1 :]
+        self.assertEqual({r['provider'] for r in after}, {'DeepSeek'})
 
     def test_invented_facts_in_a_section_are_withheld(self):
         def invent(prompt, real=answer):
@@ -723,22 +769,22 @@ class Sections(unittest.TestCase):
         self.assertIn('1 claim was withheld because its cited page does not support it.', done['report']['gaps'])
 
     def test_the_limit_is_learned_from_the_response(self):
-        for header, expected in ((True, 30_000), (False, d.DEFAULT_TPM)):
+        for header, expected in ((True, 30_000), (False, 8000)):
             with tempfile.TemporaryDirectory() as folder, Limited(30_000, header=header):
                 r, _ = run(folder)
-                r.groq('Plan searches', 'planning', 100)
-                self.assertEqual(r.tpm, expected)
+                ask(r, 'Plan searches')
+                self.assertEqual(r.tpm['groq'], expected)
 
     def test_stop_ends_a_wait_for_the_limit(self):
         with tempfile.TemporaryDirectory() as folder, Limited(window=60) as s:
             r, seen = run(folder)
-            r.spent = [(time.monotonic(), d.DEFAULT_TPM)]
+            r.spent['groq'] = [(time.monotonic(), 8000)]
             began = time.monotonic()
             r.cancel = lambda: time.monotonic() - began > 0.4
             with self.assertRaises(d.Stopped):
-                r.groq('x', 'planning', 100)
+                ask(r)
         self.assertLess(time.monotonic() - began, 2)
-        self.assertEqual((s.calls, r.groq_calls), ([], 0))
+        self.assertEqual((s.calls, r.calls), ([], 0))
         self.assertEqual(seen['detail'], "Waiting for Groq's per-minute limit")
 
 

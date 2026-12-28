@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
 sys.argv = sys.argv[:1] + sys.argv[2:]
 import deepdive_engine as d
+import providers
 import workbench as w
 from datetime import date
 
@@ -168,9 +169,14 @@ def section(prompt):
 
 def api(h, p, body=None, secret=None, timeout=45):
     calls.append((h, p))
-    assert h in ('api.groq.com', 'api.tavily.com')
-    if h == 'api.groq.com':
-        assert p == '/openai/v1/chat/completions'
+    assert h in ('api.groq.com', 'api.deepseek.com', 'generativelanguage.googleapis.com', 'api.tavily.com')
+    if h == 'api.deepseek.com' and body.get('tools'):
+        assert body['tools'] == [{'type': 'deepseek_web_search'}]
+        source = {'url': 'https://example.com/', 'title': 'Synthetic source', 'snippet': 'Synthetic lead.'}
+        found = {'server_tool_calls': [{'calls': [{'sources': [source]}]}]}
+        return {'choices': [{'message': {'content': 'done', **found}, 'finish_reason': 'stop'}]}
+    if h != 'api.tavily.com':
+        assert p in ('/openai/v1/chat/completions', '/chat/completions', '/v1beta/openai/chat/completions')
         t = body['messages'][-1]['content']
         assert not body.get('tools') and not body.get('stream')
         if 'FORCE GROQ FAILURE' in t and not t.startswith('Plan searches'):
@@ -200,7 +206,8 @@ def api(h, p, body=None, secret=None, timeout=45):
 
 
 d.http_json = api
-d.http_chat = lambda h, p, body, secret, seconds, cancel: api(h, p, body, secret, seconds)
+providers.http_chat = lambda h, p, body, headers, seconds, cancel: (api(h, p, body), None)
+providers.get_json = lambda h, p, headers, timeout=15: {'data': [{'id': 'openai/gpt-oss-120b'}, {'id': 'Bad Name'}]}
 d.WINDOW = 0.2  # the per-minute limit, shortened so that sections do not wait
 d.catalog = lambda: ['first-free', 'second-free']
 d.binary = lambda: '/fixture/opencode'

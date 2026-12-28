@@ -48,6 +48,14 @@ class El {
 const replies = {
   '/api/runs': [{ id: 'a'.repeat(32), company: 'Acme', kind: 'competitor', state: 'ready' }],
   '/api/evidence/stats': {},
+  '/api/providers': {
+    providers: [
+      { id: 'deepseek', label: 'DeepSeek', enabled: true, key_present: true, search: true },
+      { id: 'openai', label: 'OpenAI', enabled: false, key_present: true, search: true },
+    ],
+    use_free: false,
+    tavily: false,
+  },
 };
 const report = {
   company: 'Acme',
@@ -97,32 +105,34 @@ const context = vm.createContext({
 });
 const folder = new URL('../backend/public/', import.meta.url);
 const code = ['app.js', 'workspace.js'].map((f) => fs.readFileSync(new URL(f, folder), 'utf8')).join('\n');
-vm.runInContext(code + '\nglobalThis.t = { evidencePage, evidenceSelection };', context);
+vm.runInContext(code + '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress };', context);
 context.t.pageSerial = vm.runInContext('wsSerial', context);
 
-async function verify(allow) {
+async function verify() {
   const root = await context.t.evidencePage(context.t.pageSerial);
-  const box = (words) => {
-    const label = root.all.find((x) => x.tag === 'label' && x.textContent.includes(words));
-    assert.ok(label, 'There is a checkbox about: ' + words);
-    return label.kids[0];
-  };
+  const label = root.all.find((x) => x.tag === 'label' && x.textContent.includes('approve up to'));
+  assert.ok(label, 'There is a consent checkbox');
+  assert.match(label.textContent, /up to 12 AI calls and 8 web searches/);
+  assert.match(label.textContent, /with DeepSeek\./, 'It names only the providers the run may use');
+  assert.doesNotMatch(label.textContent, /OpenCode/, 'No free-model warning while free models are off');
   context.t.evidenceSelection.add('c1');
-  const fallback = box('Allow Groq synthesis');
-  assert.equal(fallback.checked, true, 'It starts the way the main form does');
-  fallback.checked = allow;
   const button = root.all.find((x) => x.tag === 'button' && x.textContent === 'Verify selected claims');
   const before = sent.length;
   await button.onclick();
   assert.equal(sent.length, before, 'Nothing is sent before usage is approved');
-  box('Approve up to 12 Groq calls').checked = true;
+  label.kids[0].checked = true;
   await button.onclick();
   return sent.at(-1);
 }
 
-assert.equal((await verify(true)).allow_fallback, true);
-const refused = await verify(false);
-assert.equal(refused.allow_fallback, false);
-assert.deepEqual([...refused.claim_ids], ['c1']);
-console.log('PASS claim checks ask about the Groq fallback and send the answer');
+const request = await verify();
+assert.deepEqual([...request.claim_ids], ['c1']);
+assert.equal(request.consent, true);
+
+// A run saved by the Groq-only version still shows its counts.
+const old = { provider: 'deepdive', groq_calls: 3, groq_cap: 12, searches: 2, search_cap: 8, routes: [] };
+context.t.progress(old);
+const receipt = page['#job-receipt'].textContent;
+assert.match(receipt, /AI calls3 \/ 12/);
+console.log('PASS claim checks name the providers in the consent, and old runs still show');
 process.exit(0);

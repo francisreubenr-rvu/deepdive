@@ -37,7 +37,7 @@ class Tools(Server):
         code = ''.join(p.read_text() for p in (BASE / 'backend/public').glob('*.js'))
         paths = set(re.findall(r"'(/api/[\w./-]*\w)'", code)) - {'/api/director'}
         posts = {'/api/evidence/review', '/api/strategy/combine', '/api/guesstimate/run', '/api/snapshots/capture'}
-        posts |= {'/api/snapshots/screenshot', '/api/change-reports/presentation.pptx'}
+        posts |= {'/api/snapshots/screenshot', '/api/change-reports/presentation.pptx', '/api/providers/test'}
         posts |= {p for p in paths if p.startswith(('/api/intelligence/', '/api/retrieval/'))}
         self.assertGreater(len(paths - posts), 8)
         for path in sorted(paths - posts):
@@ -94,7 +94,7 @@ class Tools(Server):
         self.assertEqual((one['version'], two['version'], two['research']['request_cap']), (1, 2, 1))
         skill = zipfile.ZipFile(io.BytesIO(self.get(f'/api/playbooks/{one["id"]}/skill/2.zip')))
         self.assertEqual(len(skill.namelist()), 3)
-        self.assertIn('one or two Groq calls', self.refused('/api/playbooks', {**body, 'research': {'request_cap': 3}}))
+        self.assertIn('one or two AI calls', self.refused('/api/playbooks', {**body, 'research': {'request_cap': 3}}))
         self.assertIn('dollar limit', self.refused('/api/playbooks', {**body, 'research': {'budget_usd': 5}}))
 
     def test_intelligence_builds_a_dashboard_from_reviewed_records(self):
@@ -136,7 +136,7 @@ class Shipped(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom):
                     todo.append(node.module or '')
         self.assertEqual({p.stem for p in backend.glob('*.py')} - seen, set())
-        for gone in ('batches', 'benchmarks', 'calibration', 'director_benchmark', 'providers'):
+        for gone in ('batches', 'benchmarks', 'calibration', 'director_benchmark'):
             self.assertNotIn(gone, seen)
 
     def test_no_name_from_earlier_research_is_shipped(self):

@@ -238,11 +238,8 @@ async function evidencePage(serial) {
   const chosen = E('span', evidenceSelection.size + ' of 5 selected', 'meta');
   tools.append(filter, chosen);
   const claims = E('div');
-  const fallback = check('Allow Groq synthesis if no free OpenCode worker can finish.');
-  fallback[1].checked = true;
-  const consent = check(
-    'Approve up to 12 Groq calls (one or two for planning, the rest only if Groq synthesis is allowed above), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
-  );
+  const settings = await api('/api/providers');
+  const consent = check(consentWords(settings, 12, 8) + ' The selected claims are checked this way.');
   const verify = button(
     'Verify selected claims',
     async () => {
@@ -255,7 +252,6 @@ async function evidencePage(serial) {
           provider: 'deepdive',
           report_id: evidenceReport,
           claim_ids: [...evidenceSelection],
-          allow_fallback: fallback[1].checked,
           consent: true,
         });
         openJob(run);
@@ -265,7 +261,7 @@ async function evidencePage(serial) {
     },
     'primary',
   );
-  const verificationBar = append(E('div', null, 'ws-actions'), fallback[0], consent[0], verify);
+  const verificationBar = append(E('div', null, 'ws-actions'), consent[0], verify);
   inspector.append(tools, verificationBar, claims);
   const draw = () => {
     claims.replaceChildren();
@@ -494,12 +490,102 @@ async function watchPage(serial) {
   root.append(list, await changeReportPanel());
   return root;
 }
+// Order, on or off, model and a free key test for each provider, plus the free-model switch.
+async function providerChoices() {
+  const saved = await api('/api/providers');
+  const s = group(
+    'Your providers',
+    'Any one key is enough. A run tries the providers that are on, from the top. Keys are added in native Settings and take effect when DeepDive is reopened.',
+  );
+  const list = E('div'),
+    status = E('p', '', 'meta');
+  status.setAttribute('role', 'status');
+  const rows = saved.providers.map((p) => {
+    const box = E('article', null, 'ws-details'),
+      on = check('Use ' + p.label),
+      model = E('input'),
+      models = E('datalist'),
+      result = E('p', '', 'meta');
+    on[1].checked = p.enabled;
+    model.value = p.model;
+    model.placeholder = p.default_model;
+    model.setAttribute('aria-label', p.label + ' model');
+    models.id = 'models-' + p.id;
+    model.setAttribute('list', models.id);
+    result.setAttribute('role', 'status');
+    const move = (step) => {
+      const i = rows.indexOf(row),
+        to = i + step;
+      if (to < 0 || to >= rows.length) return;
+      rows.splice(i, 1);
+      rows.splice(to, 0, row);
+      list.replaceChildren(...rows.map((r) => r.box));
+    };
+    const test = button('Test key', async () => {
+      result.textContent = 'Testing without spending tokens…';
+      try {
+        const r = await api('/api/providers/test', { id: p.id });
+        result.textContent = r.reason;
+        models.replaceChildren(
+          ...r.models.map((m) => {
+            const o = E('option');
+            o.value = m;
+            return o;
+          }),
+        );
+      } catch (e) {
+        result.textContent = e.message;
+      }
+    });
+    box.append(
+      E('h3', p.label),
+      E('span', p.key_present ? 'Key saved' : 'No key', 'badge ' + (p.key_present ? '' : 'partial')),
+      on[0],
+      labeled('Model', model),
+      models,
+      append(
+        E('div', null, 'ws-toolrow'),
+        button('Move up', () => move(-1)),
+        button('Move down', () => move(1)),
+        test,
+        safeLink(p.key_url, 'Get a key'),
+      ),
+      result,
+    );
+    const row = { id: p.id, box, on: on[1], model };
+    return row;
+  });
+  list.append(...rows.map((r) => r.box));
+  const free = check(
+    'Also try free OpenCode models first. Some of them may keep what you type and use it to improve the model.',
+  );
+  free[1].checked = saved.use_free;
+  const save = button(
+    'Save provider choices',
+    async () => {
+      try {
+        await api('/api/providers', {
+          providers: rows.map((r) => ({ id: r.id, enabled: r.on.checked, model: r.model.value.trim() })),
+          use_free: free[1].checked,
+        });
+        $('#usage').checked = false;
+        await loadRoute();
+        status.textContent = 'Saved. No research started.';
+      } catch (e) {
+        status.textContent = 'Could not save: ' + e.message;
+      }
+    },
+    'primary',
+  );
+  s.append(list, free[0], save, status);
+  return s;
+}
 async function providersPage() {
   const cfg = await api('/api/config');
   const root = E('div'),
     s = group(
       'DeepDive research engine',
-      'Groq plans; Tavily collects; zero-price OpenCode workers synthesize. Groq fallback is approved per report.',
+      'Your providers plan and write in your order. DeepDive opens every page itself and checks each quotation.',
     );
   if (window.webkit?.messageHandlers?.native) {
     const a = E('a', 'Open native Settings', 'secondary');
@@ -517,7 +603,7 @@ async function providersPage() {
     if (!x.available && x.command) block.append(E('pre', x.command, 'synth-preview'));
     s.append(block);
   }
-  root.append(s);
+  root.append(await providerChoices(), s);
   const methods = group(
     'Specialist pipelines',
     'The competitor skill, lead-magnet extraction, market sizing and technical research have separate prompts and structural validators.',
@@ -664,7 +750,6 @@ async function fwPlaybooksPage() {
     editor.replaceChildren();
     const d = config(source || {}),
       scope = d.scope || {},
-      research = d.research || {},
       settings = d.scenario || {};
     const f = E('form', null, 'fw29-form'),
       heading = E('h3', prevId ? 'Revise playbook' : 'New playbook');
@@ -681,8 +766,7 @@ async function fwPlaybooksPage() {
       market = mk('Market scope', val(scope.market), 'Buyer group and geography', 300);
     name.required = true;
     company.required = true;
-    const kind = E('select'),
-      cap = E('select');
+    const kind = E('select');
     for (const [k, n] of [
       ['competitor', 'Competitor breakdown'],
       ['technical', 'Technical research'],
@@ -692,9 +776,6 @@ async function fwPlaybooksPage() {
       kind.append(intelOpt(k, n));
     kind.value = d.kind || 'competitor';
     kind.setAttribute('aria-label', 'Playbook research type');
-    cap.append(intelOpt('1', '1 · no repair'), intelOpt('2', '2 · at most one repair'));
-    cap.value = String(research.request_cap || 1);
-    cap.setAttribute('aria-label', 'Playbook dispatch ceiling');
     const share = intelInput('input', {
       type: 'number',
       min: 0,
@@ -710,7 +791,6 @@ async function fwPlaybooksPage() {
       'Scope and saved assumptions',
       labeled('Public website', site),
       labeled('Market scope', market),
-      labeled('Playbook dispatch ceiling', cap),
       labeled('Optional scenario share (%)', share),
       hint(
         'Any percentage is a reusable hypothetical input, not a verified share. Running still requires separate approval.',
@@ -730,7 +810,7 @@ async function fwPlaybooksPage() {
           name: name.value.trim(),
           kind: kind.value,
           scope: { company: company.value.trim(), website: site.value.trim(), market: market.value.trim() },
-          research: { request_cap: +cap.value },
+          research: {},
           scenario: { ...settings },
         };
         if (share.value === '') delete payload.scenario.share_pct;
@@ -759,7 +839,6 @@ async function fwPlaybooksPage() {
       ['name', 'Name'],
       ['kind', 'Research type'],
       ['scope', 'Scope'],
-      ['research', 'Limits'],
       ['scenario', 'Scenario assumptions'],
     ])
       listed.append(append(E('div'), E('dt', t), E('dd', fwString(x[k]) || 'None supplied')));
@@ -776,7 +855,6 @@ async function fwPlaybooksPage() {
         $('#company').value = x.scope?.company || '';
         $('#website').value = x.scope?.website || '';
         $('#market').value = x.scope?.market || '';
-        $('#research-request-cap').value = String(x.research?.request_cap || 1);
         $('#usage').checked = false;
         window.fwScenarioPlaybookDraft = {
           name: x.name,

@@ -13,8 +13,9 @@ os.environ['DEEPDIVE_DATA_DIR'] = str(DATA)
 DATA.mkdir(parents=True, exist_ok=True)
 import server as base
 import deepdive_engine as dd
+import providers
 
-for _secret in ('DEEPSEEK_API_KEY', 'BRAVE_SEARCH_API_KEY', 'OPENAI_API_KEY', 'OPENCODE_API_KEY', 'CODEX_HOME'):
+for _secret in ('BRAVE_SEARCH_API_KEY', 'OPENCODE_API_KEY', 'CODEX_HOME'):
     os.environ.pop(_secret, None)
 from evidence import EvidenceStore
 from playbooks import Playbooks
@@ -68,37 +69,46 @@ def busy():
 SHOW_DIRECTOR = False
 
 
+def settings():
+    return providers.load_settings(DATA)
+
+
 def available_providers():
+    chosen = settings()
     return [
         {
             'id': 'deepdive',
-            'label': 'Groq orchestration · Free OpenCode · Tavily',
-            'available': bool(dd.key('GROQ_API_KEY') and dd.key('TAVILY_API_KEY')),
+            'label': 'Your providers, in your order',
+            'available': bool(providers.route(chosen) or chosen['use_free']),
             'live_research': True,
-            'note': 'Groq plans and ranks zero-priced OpenCode workers; Tavily retrieves public evidence. Fallback uses Groq only with explicit approval.',
+            'note': 'DeepDive plans and writes with the providers you added keys for, in the order you set.',
         }
     ]
 
 
 def dependencies():
+    keys = [
+        {
+            'name': p['label'] + ' key',
+            'available': providers.has_key(pid),
+            'guide': 'Optional. Any one AI provider key is enough. Paste it in native Settings and set limits with the provider.',
+            'url': p['key_url'],
+        }
+        for pid, p in providers.PROVIDERS.items()
+    ]
     return [
         {
             'name': 'OpenCode v2',
             'available': bool(dd.binary()),
-            'guide': 'Bundled when available; otherwise install OpenCode v2. No account is imported.',
+            'guide': 'Only used when free models are turned on. Bundled when available. No account is imported.',
             'command': 'brew install anomalyco/tap/opencode-v2',
             'url': 'https://opencode.ai/docs/',
         },
-        {
-            'name': 'Groq key',
-            'available': bool(dd.key('GROQ_API_KEY')),
-            'guide': 'Paste your own API key in native Settings; configure provider-side spending limits.',
-            'url': 'https://console.groq.com/',
-        },
+        *keys,
         {
             'name': 'Tavily key',
             'available': bool(dd.key('TAVILY_API_KEY')),
-            'guide': 'Paste your own Tavily key in native Settings.',
+            'guide': 'Optional. Used for web search when present. Paste it in native Settings.',
             'url': 'https://app.tavily.com/',
         },
     ]
@@ -127,9 +137,14 @@ def new_run(item, consent=False):
         raise ValueError('Confirm provider usage before starting.')
     if item.get('provider', 'deepdive') != 'deepdive':
         raise ValueError('Only DeepDive routing is supported.')
-    if not dd.key('GROQ_API_KEY') or not dd.key('TAVILY_API_KEY'):
-        raise ValueError('Paste both API keys in DeepDive Settings and reopen the app.')
+    chosen = settings()
+    route = providers.route(chosen)
+    if not route and not chosen['use_free']:
+        raise ValueError('Add an AI provider key in DeepDive Settings and reopen the app, or turn on free models.')
     budget = dd.limits(item)
+    addresses = dd.source_urls(item.get('source_urls', []))
+    if not providers.search_source(route) and not addresses and not dd.website_url({'website': website}):
+        raise ValueError(dd.NEEDS_SEARCH)
     provider = 'deepdive'
     context = None
     if kind == 'verification':
@@ -179,7 +194,10 @@ def new_run(item, consent=False):
             'detail': 'Preparing research protocol',
             'model': None,
             **budget,
-            'groq_calls': 0,
+            'source_urls': addresses,
+            'route': route,
+            'use_free': chosen['use_free'],
+            'ai_calls': 0,
             'free_calls': 0,
             'searches': 0,
             'routes': [],
@@ -226,6 +244,9 @@ def deepdive_worker(id):
         d = dd.bind_sources(d, packet, kind, j['as_of'], ctx)
         if isinstance(d.get('clarification'), str):
             return (d, None, None)
+        if not run.searched:
+            d['status'] = 'partial'
+            d['gaps'] = [dd.NO_SEARCH] + [g for g in d.get('gaps', []) if g != dd.NO_SEARCH]
         if kind == 'competitor':
             d['timing']['agent_minutes'] = round((time.monotonic() - start) / 60, 2)
             base.verify_identity(d, j)
@@ -241,9 +262,7 @@ def deepdive_worker(id):
         return d, receipt, markdown
 
     try:
-        update(
-            state='running', stage='Preparing research', detail='Checking live free model catalog and Groq allowance.'
-        )
+        update(state='running', stage='Preparing research', detail='Checking the providers this run may use.')
         run = dd.Run(j, update, cancelled, process, folder, (ctx or {}).get('claims', []))
         run.collect(run.plan())
         prompt = base.prompt(j) if kind == 'competitor' else build_prompt(kind, j, ctx, packet=True)
@@ -659,7 +678,9 @@ class Handler(base.Handler):
             if p == '/guesstimate.js':
                 return self.reply(200, (ROOT / 'public/guesstimate.js').read_bytes(), 'text/javascript; charset=utf-8')
             if p == '/api/runner/preflight':
-                return self.reply(200, dd.status())
+                return self.reply(200, dd.status(settings()))
+            if p == '/api/providers':
+                return self.reply(200, providers.describe(DATA))
             if p == '/api/scheduler/status':
                 return self.reply(200, background.status(DATA))
             if p == '/api/playbooks':
@@ -744,7 +765,7 @@ class Handler(base.Handler):
                     {
                         'csrf': base.TOKEN,
                         'mode': 'desktop-local',
-                        'models': ['Free OpenCode', 'Groq'],
+                        'models': [r['model'] for r in providers.route(settings())],
                         'effort': 'bounded',
                         'providers': available_providers(),
                         'pipelines': list_pipelines(),
@@ -797,6 +818,14 @@ class Handler(base.Handler):
             if not isinstance(b, dict):
                 raise ValueError('Expected object')
             p = urlsplit(self.path).path
+            if p == '/api/providers':
+                with LOCK:
+                    providers.save_settings(DATA, b)
+                return self.reply(200, providers.describe(DATA))
+            if p == '/api/providers/test':
+                if b.get('id') not in list(providers.PROVIDERS):
+                    raise ValueError('Choose one provider to test.')
+                return self.reply(200, providers.check_key(b['id']))
             if p == '/api/playbooks':
                 return self.reply(201, PLAYBOOKS.save(b))
             m = re.fullmatch(r'/api/playbooks/([a-f0-9]{32})/revise', p)
