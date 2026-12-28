@@ -87,6 +87,30 @@ class TwoRounds(unittest.TestCase):
         self.assertIn('competes with Bolt Robotics', r.groq[1])
         self.assertEqual(r.run.peers, ['Bolt Robotics'], 'a name that is on no page is not carried forward')
 
+    def test_a_competitors_home_page_is_opened_without_a_search(self):
+        found = {'peers': ['Bolt Robotics'], 'sites': ['https://www.boltrobotics.com'], 'queries': ['Bolt revenue']}
+        r = Research(again=json.dumps(found))
+        self.assertIn('https://www.boltrobotics.com/', r.opened)
+        self.assertEqual((len(r.asked), r.run.calls), (8, 2))
+
+    def test_only_the_bare_site_of_a_named_competitor_is_accepted(self):
+        names = ['Bolt Robotics', 'monday.com', 'Asana']
+        for good in ('https://boltrobotics.com', 'https://monday.com/', 'https://www.asana.co.uk'):
+            self.assertIsNotNone(d.peer_site(good, names), good)
+        for bad in (
+            'https://evil.com',
+            'https://asana.evil.com',
+            'https://secret.asana.com',
+            'https://asana.com/secret',
+            'https://asana.com/?q=secret',
+            'http://asana.com',
+            'https://127.0.0.1',
+            'not an address',
+            None,
+            7,
+        ):
+            self.assertIsNone(d.peer_site(bad, names), bad)
+
     def test_the_approved_limits_hold(self):
         r = Research(again=json.dumps({'peers': [], 'queries': [f'Bolt fact {i}' for i in range(30)]}))
         self.assertEqual((len(r.asked), r.run.searches, r.run.calls), (8, 8, 2))

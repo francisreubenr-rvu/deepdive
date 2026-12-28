@@ -172,6 +172,12 @@ class CompanyFacts(unittest.TestCase):
         self.withheld('linkedin', 'https://www.linkedin.com/company/acme')
         self.kept('linkedin', 'https://www.linkedin.com/company/acme', pages=packet('Acme. linkedin.com/company/acme'))
 
+    def test_a_website_is_proved_by_any_opened_page_of_that_site(self):
+        news = {'id': 'E2', 'url': 'https://news.example/acme', 'title': 'Acme', 'text': RICH, 'access': 'observed'}
+        site = {'state': 'verified', 'value': 'https://acme.com', 'period': None, 'evidence_ids': ['E2']}
+        out = bind(dossier({'website': site}), packet(E2=news))['target']['facts']['website']
+        self.assertEqual((out['state'], out['evidence_ids']), ('verified', ['E1']))
+
     def test_estimates_use_a_quoted_input(self):
         est = dict(state='estimated', range={'low': 1, 'high': 2, 'unit': 'USD'}, confidence='low')
         self.kept(

@@ -508,6 +508,19 @@ class Settings(unittest.TestCase):
         self.assertEqual(fake.seen, [])
 
 
+class WriteRoom(unittest.TestCase):
+    def test_a_whole_report_leaves_each_provider_room_to_reason(self):
+        for pid, p in providers.PROVIDERS.items():
+            total = d.SYNTH_TOKENS + p['write_room']
+            self.assertLessEqual(total, p['max_output'] or total, pid)
+        # DeepSeek reasoned through a 24,000 token ceiling in a real run and returned nothing usable.
+        self.assertEqual(d.SYNTH_TOKENS + providers.PROVIDERS['deepseek']['write_room'], 64000)
+
+    def test_reasoning_tokens_are_recorded(self):
+        raw = {'prompt_tokens': 5, 'completion_tokens': 9, 'completion_tokens_details': {'reasoning_tokens': 7}}
+        self.assertEqual(providers._usage(raw, 'prompt_tokens', 'completion_tokens')['reasoning_tokens'], 7)
+
+
 class Credentials(unittest.TestCase):
     def test_every_providers_key_shape_is_refused(self):
         run_ = 'a1B2c3D4e5F6g7H8i9J0k1L2'

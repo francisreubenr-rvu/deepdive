@@ -452,6 +452,14 @@ def check_competitor(doc, packet, as_of):
                 if field in SUBJECT or field in URL_FIELDS
                 else "this field is not one DeepDive can check."
             )
+            if why and field == "website":
+                # The writer may cite another page here. Any opened page of that site proves the address.
+                for i in packet:
+                    page = opened([i])
+                    if page and not check_fact(field, fact, c.get("name"), c.get("official_domain"), page, names):
+                        fact["evidence_ids"], why = [i], None
+                        cited.append(i)
+                        break
             if why:
                 c["facts"][field] = {"state": "unknown", "value": None, "reason": WITHHELD + why, "evidence_ids": []}
                 withheld += 1

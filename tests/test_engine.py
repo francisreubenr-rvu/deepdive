@@ -272,6 +272,11 @@ class Repairs(unittest.TestCase):
             except d.EngineError as exc:
                 return exc, prompts, calls
 
+    def test_a_whole_report_that_is_cut_short_is_written_in_sections(self):
+        with patch.object(d.Run, 'sectioned', lambda run_, validate, chain: ('sections', chain)):
+            out, _, calls = self.synth([d.EngineError('x')] * 2, [d.CutShort('stopped before finishing')])
+        self.assertEqual((out, len(calls)), (('sections', ['groq']), 1))
+
     def test_the_next_free_model_sees_the_answer_and_the_error(self):
         out, prompts, _ = self.synth(['{"draft": "keep me"}', '{"fixed": 1}'])
         self.assertEqual(out, {'fixed': 1})

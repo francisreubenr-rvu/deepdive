@@ -99,6 +99,8 @@ NOT_TEXT = ('whisper', 'tts', 'guard', 'embedding')
 # limit_field: the request field that caps the answer. efforts: what "low" and "medium" are sent as, only to the
 # models in effort_models (a model that does not accept the setting rejects the request). tpm: the starting
 # tokens-a-minute limit, None for no limit until a response states one. max_output: None when it varies.
+# write_room: output tokens allowed for reasoning beyond a whole report. A ceiling, not a target. DeepSeek reasons at
+# length and its own default ceiling is 64K; OpenRouter holds back credit for the ceiling, so its room is small.
 PROVIDERS = {
     'groq': {
         'label': 'Groq',
@@ -112,6 +114,7 @@ PROVIDERS = {
         'efforts': {'low': 'low', 'medium': 'medium'},
         'effort_models': {'openai/gpt-oss-120b', 'openai/gpt-oss-20b'},
         'tpm': 8000,
+        'write_room': 4000,
         'max_output': 65536,
         'search': False,
     },
@@ -128,6 +131,7 @@ PROVIDERS = {
         'efforts': {'low': 'low', 'medium': 'high'},
         'effort_models': {'deepseek-flash', 'deepseek-v4-pro'},
         'tpm': None,
+        'write_room': 44000,
         'max_output': 393216,
         'search': True,
         # The only model its web tools are documented with.
@@ -145,6 +149,7 @@ PROVIDERS = {
         'efforts': {'low': 'low', 'medium': 'medium'},
         'effort_models': {'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'},
         'tpm': None,
+        'write_room': 16000,
         'max_output': 128000,
         'search': True,
     },
@@ -160,6 +165,7 @@ PROVIDERS = {
         'efforts': {'low': 'low', 'medium': 'medium'},
         'effort_models': {'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'},
         'tpm': None,
+        'write_room': 16000,
         'max_output': 128000,
         'search': True,
     },
@@ -175,6 +181,7 @@ PROVIDERS = {
         'efforts': {'low': 'low', 'medium': 'medium'},
         'effort_models': {'gemini-helium', 'gemini-3.8-flash'},
         'tpm': None,
+        'write_room': 16000,
         'max_output': 65536,
         'search': False,
     },
@@ -192,6 +199,7 @@ PROVIDERS = {
         'efforts': {'low': 'low', 'medium': 'medium'},
         'effort_models': {'openai/gpt-oss-120b', 'openai/gpt-oss-20b'},
         'tpm': None,
+        'write_room': 4000,
         'max_output': None,
         'search': True,
     },
@@ -365,6 +373,9 @@ def _usage(raw, prompt_field, answer_field):
         value = raw.get(field or name)
         if type(value) == int:
             out[name] = value
+    details = raw.get(answer_field + '_details')
+    if isinstance(details, dict) and type(details.get('reasoning_tokens')) == int:
+        out['reasoning_tokens'] = details['reasoning_tokens']
     if 'total_tokens' not in out and {'input_tokens', 'output_tokens'} <= set(out):
         out['total_tokens'] = out['input_tokens'] + out['output_tokens']
     return out
