@@ -260,6 +260,7 @@ class ReasonsForUnreadPages(unittest.TestCase):
                 'https://acme.com/blocked',
                 'https://acme.com/app',
                 'https://acme.com/gone',
+                'https://acme.com/loading',
                 'https://acme.com/x?token=hunter2',
             )
         ]
@@ -267,9 +268,10 @@ class ReasonsForUnreadPages(unittest.TestCase):
         site = Site(
             {
                 'https://acme.com/robots.txt': 'User-agent: *\nDisallow: /blocked',
-                'https://acme.com/': '<p>Acme',
+                'https://acme.com/': '<p>Acme builds robots that move boxes around large warehouses in Europe.',
                 'https://acme.com/blocked': 'x',
                 'https://acme.com/app': '<script>render()</script>',
+                'https://acme.com/loading': '<p>Loading Sorry to interrupt CSS Error Refresh',
                 **{f'https://acme.com/p{i}': '<p>P' for i in range(24)},
             }
         )
@@ -292,6 +294,7 @@ class ReasonsForUnreadPages(unittest.TestCase):
         why = {r['url'].removeprefix('https://acme.com'): r['reason'] for r in seen['unread_pages']}
         self.assertIn('robots policy', why['/blocked'])
         self.assertIn('without running its scripts', why['/app'])
+        self.assertIn('without running its scripts', why['/loading'])
         self.assertIn('HTTP 404', why['/gone'])
         self.assertIn('private key', why['acme.com'])
         self.assertIn('at most 24 pages', why['/p23'])

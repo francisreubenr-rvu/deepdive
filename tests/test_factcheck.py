@@ -235,13 +235,20 @@ class RestOfTheReport(unittest.TestCase):
         self.assertEqual(out['text'], row['text'])
         for key in ('statement_at', 'recorded_at', 'measurement_version'):
             self.assertNotIn(key, out)
-        past = d.factcheck._past_date
+        past = d.factcheck.past_date
         self.assertTrue(
             past('2025', '2026-07-14') and past('2026-06', '2026-07-14') and past('2026-07-14', '2026-07-14')
         )
         self.assertFalse(
             past('2026', '2026-07-14') or past('2026-07', '2026-07-14') or past('2026-07-15', '2026-07-14')
         )
+
+    def test_a_badly_formed_source_date_is_left_out(self):
+        doc = dossier()
+        doc['evidence'][0].update(published_at='March 2026', observed_on='2026')
+        row = bind(doc)['evidence'][0]
+        self.assertNotIn('published_at', row)
+        self.assertNotIn('observed_on', row)
 
     def test_a_wrong_source_note_is_disclosed_not_hidden(self):
         doc = dossier()

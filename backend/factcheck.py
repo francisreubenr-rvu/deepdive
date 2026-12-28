@@ -522,7 +522,7 @@ def check_competitor(doc, packet, as_of):
 _UNIT = re.compile(r"(?:USD|EUR|CAD|AUD|GBP|INR|JPY)(?:/(?:month|year))?|labs|data_partners|environments|days|other")
 
 
-def _past_date(text, as_of):
+def past_date(text, as_of):
     """Whether text is a real YYYY, YYYY-MM or YYYY-MM-DD that has ended by the report's date."""
     if not isinstance(text, str) or not re.fullmatch(r"\d{4}(?:-\d\d(?:-\d\d)?)?", text):
         return False
@@ -536,14 +536,14 @@ def _past_date(text, as_of):
 def _optional_details(row, as_of):
     """Drop optional details in a form the report does not accept. The statement and its quotation stay as they are."""
     for key in ("measure_at", "statement_at", "recorded_at"):
-        if row.get(key) is not None and not _past_date(row[key], as_of):
+        if row.get(key) is not None and not past_date(row[key], as_of):
             row.pop(key)
     period = row.get("period")
     if "period" in row and (
         not isinstance(period, str)
         or not period.strip()
         or re.fullmatch(r"\d{4}(?:-\d\d(?:-\d\d)?)?", period)
-        and not _past_date(period, as_of)
+        and not past_date(period, as_of)
     ):
         row.pop("period")
     if "measurement_version" in row and not _UNIT.fullmatch(str(row.get("unit"))):

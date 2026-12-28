@@ -365,6 +365,10 @@ PAGE_CHARS = 40_000
 PACKET_BYTES, LEAD_BYTES, PAGE_BYTES = 100_000, 12_000, 12_000
 
 
+# Less than this is a loading screen or an error, not a page to cite.
+MIN_PAGE_CHARS = 60
+
+
 def read_page(url):
     """One page's text and, when there is none, the reason a person can act on."""
     try:
@@ -373,7 +377,9 @@ def read_page(url):
         return '', str(exc)
     except Exception:
         return '', 'The page could not be read: the connection failed or its contents were malformed.'
-    return body, '' if body else 'The page has no readable text without running its scripts.'
+    if len(body) < MIN_PAGE_CHARS:
+        return '', 'The page has no readable text without running its scripts.'
+    return body, ''
 
 
 def query_ok(q):
@@ -831,11 +837,11 @@ class Run:
         )
         first = queries[: (cap + 1) // 2] if again else queries
         rest = [q for q in queries if q not in first]
-        # What the person asked to have read comes first. The official website stands in when nothing can search.
+        # What the person asked to have read comes first: the official website, then the listed pages.
         given = list(self.j.get('source_urls', []))
-        if self.search_via is None and website_url(self.j):
+        if website_url(self.j):
             given.insert(0, website_url(self.j))
-        for url in given:
+        for url in dict.fromkeys(given):
             self.add(url, url, '')
         self.search(first)
         self.read(OPEN_LIMIT // 2 if again else OPEN_LIMIT)
@@ -854,7 +860,9 @@ class Run:
             self.search([q for q in dict.fromkeys(more + rest) if q.casefold() not in asked])
             # New results first, then the first round's unopened ones.
             self.read(OPEN_LIMIT, last=known)
-        if not self.results:
+        # The official website alone is not worth a paid report when a search was expected and failed.
+        failed = self.search_via is not None and not self.searched and not self.j.get('source_urls')
+        if not self.results or failed:
             if self.search_via is None:
                 raise EngineError(NEEDS_SEARCH)
             raise EngineError('No public search results. Check the search provider key, allowance and subject.')
@@ -1367,6 +1375,13 @@ def bind_sources(obj, packet, kind, as_of, context=None):
                     and str(row[k]) != original['url']
                 ):
                     row.pop(k, None)
+            # A date in a form the report does not accept is left out. It must not cost the whole answer.
+            for k in ('published_at', 'recorded_at', 'statement_at'):
+                if row.get(k) is not None and not factcheck.past_date(row[k], as_of):
+                    row.pop(k)
+            for k in ('observed_at', 'observed_on'):
+                if row.get(k) is not None and (len(str(row[k])) != 10 or not factcheck.past_date(row[k], as_of)):
+                    row.pop(k)
         else:
             row['accessed_on'] = as_of
             row['title'] = original['title'] or original['url']

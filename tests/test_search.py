@@ -19,11 +19,13 @@ WEATHER = ' '.join(f'Paragraph {i} describes the weather in town at some length.
 PLAN = [f'Acme topic {i}' for i in range(8)]
 AGAIN = '{"peers": ["Bolt Robotics", "Imaginary Rival"], "missing": ["revenue"], "queries": ["Bolt Robotics revenue"]}'
 
+COMPETES = 'Acme competes with Bolt Robotics. Both companies build robots for warehouses.'
+
 
 class Research:
     """One run with a scripted planner, search provider and web."""
 
-    def __init__(self, again=AGAIN, plan=None, page=lambda url: 'Acme competes with Bolt Robotics.', fail=(), **job):
+    def __init__(self, again=AGAIN, plan=None, page=lambda url: COMPETES, fail=(), **job):
         self.asked, self.opened, self.groq = [], [], []
         self.seen = {}
         j = {
@@ -118,7 +120,8 @@ class TwoRounds(unittest.TestCase):
 
     def test_new_results_are_opened_before_leftovers(self):
         r = Research()
-        self.assertTrue(all('acme-topic' in u for u in r.opened[:12]))
+        self.assertEqual(r.opened[0], 'https://acme.com/', 'the official website is always read, and read first')
+        self.assertTrue(all('acme-topic' in u for u in r.opened[1:12]))
         self.assertEqual(sum('bolt-robotics' in u for u in r.opened[12:17]), 5)
 
     def test_calls_are_kept_for_the_report(self):

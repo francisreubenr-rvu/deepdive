@@ -633,9 +633,9 @@ class Sections(unittest.TestCase):
         for c in [r['target'], *r['peers']]:
             self.assertEqual(c['facts']['established']['state'], 'verified', c['name'])
         self.assertEqual({e['kind'] for e in r['evidence']}, {'official_company'})
-        self.assertLessEqual({e['url'] for e in r['evidence']}, set(URLS))
+        self.assertLessEqual({e['url'] for e in r['evidence']}, {'https://acme.com/', *URLS})
         self.assertEqual(done['ai_calls'], 10)
-        self.assertEqual(len(done['unread_pages']), 12)  # 36 found, 24 opened
+        self.assertEqual(len(done['unread_pages']), 12)  # 36 kept, 24 opened
 
     def test_a_specialist_report_is_written_in_sections(self):
         with Limited() as s:
