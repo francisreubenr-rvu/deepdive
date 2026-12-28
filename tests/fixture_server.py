@@ -11,6 +11,7 @@ def report(brief):
  # This fixture describes an invented Example Research entity and public example domain, not actual research.
  e={'id':'E001','url':'https://example.com/','kind':'official_company','retrieved_on':today,'observation':'Synthetic evidence for Example Research.','access':'observed'}
  t={'name':'Example Research','official_domain':'https://example.com','overview':'Synthetic evidence for Example Research. No real company data.','evidence_ids':['E001'],'facts':{k:{'state':'unknown','value':None,'reason':'Not in synthetic fixture','evidence_ids':[]} for k in w.base.FIELDS},'positioning_terms':[],'commercial_observations':[]}
+ if 'FORCE ONE REPAIR' in brief and 'REJECTED ANSWER' not in brief:t['facts'].pop('revenue')
  if 'INVENT FACTS' in brief:
   # Claims that the synthetic page does not make, cited to that page as if it did.
   t['overview']+=' It earns $900 million a year.'
@@ -23,6 +24,7 @@ def api(h,p,body=None,secret=None,timeout=45):
  if h=='api.x.ai':
   t=body['input'][-1]['content']
   assert body['store'] is False and not body.get('tools')
+  if 'FORCE GROK FAILURE' in t and not t.startswith('Plan searches'):raise d.EngineError('Synthetic timeout.')
   if t.startswith('Plan searches'):
    return response({'queries':['Example Research official facts'],'model_order':['paid-model','first-free','second-free']})
   assert 'CUSTOM EMPHASIS' in t
@@ -30,7 +32,7 @@ def api(h,p,body=None,secret=None,timeout=45):
   return response(report(t))
  assert body['search_depth']=='basic' and body['include_answer'] is False
  return {'results':[{'url':'https://example.com/','title':'Synthetic source','content':'Synthetic evidence for Example Research.'}]}
-d.http_json=api;d.catalog=lambda:['first-free','second-free'];d.binary=lambda:'/fixture/opencode';d.monitoring.fetch_public_text=lambda u:'Synthetic evidence for Example Research.'
+d.http_json=api;d.http_stream=lambda h,p,body,secret,seconds,cancel:api(h,p,body,secret,seconds);d.catalog=lambda:['first-free','second-free'];d.binary=lambda:'/fixture/opencode';d.monitoring.fetch_public_text=lambda u:'Synthetic evidence for Example Research.'
 def worker(model,prompt,cancel,hook):
  assert 'CUSTOM EMPHASIS' in prompt
  if 'FORCE SHARED LIMIT' in prompt:raise d.GlobalCapacity('synthetic shared quota')

@@ -76,6 +76,14 @@ class Integration(Server):
   with urllib.request.urlopen(self.url+'/api/runs/'+j['id']+'/dossier.md',timeout=8) as f:text=f.read().decode()
   for invented in ('900 million','12,000','Jane Smith'):
    self.assertNotIn(invented,json.dumps(r));self.assertNotIn(invented,text)
+ def test_04b_a_failed_grok_call_is_not_sent_again(self):
+  j=self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE, FORCE GROK FAILURE')
+  self.assertEqual((j['state'],j['grok_calls']),('failed',2),j)  # one plan, one fallback
+ def test_04c_a_rejected_answer_is_repaired_with_the_reason(self):
+  j=self.run_job('CUSTOM EMPHASIS: FORCE ONE REPAIR')
+  self.assertEqual(j['state'],'ready',j)
+  rejected=[r for r in j['routes'] if r['state']=='failed checks']
+  self.assertEqual(len(rejected),1);self.assertIn('revenue',rejected[0]['reason'])
  def test_05_block_legacy(self):
   for body in [{'company':'X','provider':'codex','consent':True},{'company':'X','provider':'opencode-deepseek','consent':True}]:
    with self.assertRaises(urllib.error.HTTPError):self.api('/api/runs',body)
