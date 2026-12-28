@@ -102,9 +102,7 @@
   }
   function keyMatches(req, res) {
     if (!req || !res?.scenario || !res?.strict) return false;
-    return req.pilot === true
-      ? req.company_id === res.company_id
-      : !res.company_id && req.subject === res.subject && req.topic === res.topic;
+    return !res.company_id && req.subject === res.subject && req.topic === res.topic;
   }
   function build(root, d, stamp) {
     const r = d.result,

@@ -4,7 +4,7 @@ Only --fetch downloads; preparing, signing or running the app never downloads an
 """
 
 from pathlib import Path, PurePosixPath
-import argparse, hashlib, json, os, platform, shutil, stat, subprocess, sys, tarfile, tempfile
+import argparse, hashlib, json, platform, shutil, subprocess, tarfile, tempfile
 from urllib.parse import quote
 from contextlib import contextmanager
 

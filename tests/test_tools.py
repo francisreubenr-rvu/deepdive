@@ -1,0 +1,141 @@
+"""The tools around a report: Guesstimate, exports, playbooks, evidence search and Intelligence."""
+
+import ast, io, json, pathlib, re, sys, tempfile, unittest, urllib.error, urllib.request, zipfile
+
+BASE = pathlib.Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(BASE / 'backend'), str(BASE / 'tests')]
+from test_deepdive import Server  # noqa: E402
+
+SOURCE = {
+    'id': 'E1',
+    'url': 'https://acme.com/news',
+    'title': 'Acme news',
+    'access': 'observed',
+    'channel': 'web',
+    'observation': 'Acme reported revenue of $12 million in 2025.',
+    'observed_at': '2026-12-01',
+}
+
+
+class Tools(Server):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.report = cls('run_job').run_job('CUSTOM EMPHASIS: FULL REPORT')
+
+    def get(self, path):
+        with urllib.request.urlopen(self.url + path, timeout=8) as r:
+            return r.read()
+
+    def refused(self, path, body):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.api(path, body)
+        return json.load(caught.exception)['error']
+
+    def test_everything_the_interface_opens_is_there(self):
+        """Screens that asked for files no build ever included used to fail when opened."""
+        code = ''.join(p.read_text() for p in (BASE / 'backend/public').glob('*.js'))
+        paths = set(re.findall(r"'(/api/[\w./-]*\w)'", code)) - {'/api/director'}
+        posts = {'/api/evidence/review', '/api/strategy/combine', '/api/guesstimate/run', '/api/snapshots/capture'}
+        posts |= {'/api/snapshots/screenshot', '/api/change-reports/presentation.pptx'}
+        posts |= {p for p in paths if p.startswith(('/api/intelligence/', '/api/retrieval/'))}
+        self.assertGreater(len(paths - posts), 8)
+        for path in sorted(paths - posts):
+            with self.subTest(path):
+                self.assertTrue(self.get(path))
+
+    def test_guesstimate_opens_on_a_saved_report(self):
+        body = {'topic': 'Acme', 'subject': 'Acme', 'settings': {'share_pct': 25}, 'records': [SOURCE]}
+        body['report_context'] = {'schema_version': 1, 'subject': 'Acme'}
+        r = self.api('/api/guesstimate/run', body)
+        self.assertEqual((r['scenario']['unit'], r['scenario']['lab_pool']), ('planning units', 25))
+        self.assertEqual([x['id'] for x in r['records']], ['E1'])
+
+    def test_a_report_exports_in_every_format(self):
+        run = '/api/runs/' + self.report['id']
+        self.assertIn('Example Research', self.get(run + '/dossier.md').decode())
+        self.assertEqual(json.loads(self.get(run + '/dossier.json'))['status'], 'complete')
+        deck = zipfile.ZipFile(io.BytesIO(self.get(run + '/presentation.pptx')))
+        self.assertIsNone(deck.testzip())
+        slides = [n for n in deck.namelist() if re.fullmatch(r'ppt/slides/slide\d+\.xml', n)]
+        self.assertGreater(len(slides), 3)
+        self.assertIn('Example Research', ''.join(deck.read(n).decode() for n in slides))
+
+    def test_two_reports_combine_into_a_strategy(self):
+        import strategy
+
+        # The strategy step refuses reserved domains such as example.com, so the fixture borrows another.
+        saved = self.get('/api/runs/' + self.report['id'] + '/dossier.json').decode()
+        competitor = json.loads(saved.replace('example.com', 'acme.com'))
+        magnets = {
+            'kind': 'lead_magnets',
+            'title': 'Lead magnets',
+            'status': 'partial',
+            'scope': 'Subject: Example Research | Website: acme.com',
+            'summary': 'Synthetic lead magnets.',
+            'gaps': ['Nothing was observed.'],
+            'sources': [],
+            'sections': [{'id': i, 'title': i, 'rows': []} for i in ('observed_assets', 'opportunities')],
+        }
+        plan = strategy.combine(competitor, magnets, magnets_company='Example Research', magnets_domain='https://acme.com')
+        strategy.validate_strategy(plan)
+        self.assertIn('Example Research', strategy.render_markdown(plan))
+
+    def test_the_evidence_vault_finds_a_company(self):
+        found = self.api('/api/evidence/search?q=Cobalt')
+        self.assertEqual([c['name'] for c in found['companies']], ['Cobalt Labs'])
+
+    def test_a_playbook_is_saved_revised_and_exported(self):
+        body = {'name': 'Suppliers', 'kind': 'technical', 'scope': {'company': 'Acme'}, 'research': {'request_cap': 1}}
+        one = self.api('/api/playbooks', body)
+        two = self.api('/api/playbooks/' + one['id'] + '/revise', {**body, 'name': 'Suppliers 2'})
+        self.assertEqual((one['version'], two['version'], two['research']['request_cap']), (1, 2, 1))
+        skill = zipfile.ZipFile(io.BytesIO(self.get(f'/api/playbooks/{one["id"]}/skill/2.zip')))
+        self.assertEqual(len(skill.namelist()), 3)
+        self.assertIn('one or two Grok calls', self.refused('/api/playbooks', {**body, 'research': {'request_cap': 3}}))
+        self.assertIn('dollar limit', self.refused('/api/playbooks', {**body, 'research': {'budget_usd': 5}}))
+
+    def test_intelligence_builds_a_dashboard_from_reviewed_records(self):
+        plan = self.api('/api/intelligence/plan', {'topic': 'Acme robotics'})
+        offered = {o['id'] for c in plan['channels'] for o in c['options']}
+        self.assertEqual(offered, {'public_hn', 'public_news', 'tavily'})
+        pack = self.api('/api/intelligence/run', {'topic': 'Acme', 'as_of': '2026-12-28', 'records': [SOURCE]})
+        self.assertEqual([s['url'] for s in pack['sources']], [SOURCE['url']])
+
+    def test_only_search_providers_with_a_key_field_are_offered(self):
+        self.assertEqual([d['id'] for d in self.api('/api/config')['discovery']], ['github', 'tavily'])
+
+
+class Shipped(unittest.TestCase):
+    def test_every_backend_module_is_used(self):
+        backend, seen, todo = BASE / 'backend', set(), ['workbench']
+        while todo:
+            name = todo.pop()
+            if name in seen or not (backend / (name + '.py')).is_file():
+                continue
+            seen.add(name)
+            for node in ast.walk(ast.parse((backend / (name + '.py')).read_text())):
+                if isinstance(node, ast.Import):
+                    todo += [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    todo.append(node.module or '')
+        self.assertEqual({p.stem for p in backend.glob('*.py')} - seen, set())
+        for gone in ('batches', 'benchmarks', 'calibration', 'director_benchmark', 'providers'):
+            self.assertNotIn(gone, seen)
+
+    def test_no_name_from_earlier_research_is_shipped(self):
+        for path in [*(BASE / 'backend').rglob('*.py'), *(BASE / 'backend/public').iterdir()]:
+            self.assertIsNone(re.search(r'(?i)\b(?:mirra|deccan|mercor)\b', path.read_text()), path.name)
+
+    def test_a_background_policy_saved_by_an_older_build_still_works(self):
+        import background
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder)
+            old = {'enabled': True, 'paused': False, 'monitors': True, 'batches': True}
+            (path / 'background-policy.json').write_text(json.dumps(old))
+            self.assertEqual(background.config(path), {'enabled': True, 'paused': False, 'monitors': True})
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

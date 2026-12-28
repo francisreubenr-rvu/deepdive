@@ -3,7 +3,6 @@ let wsTab = 'evidence',
   evidenceReport = null,
   evidenceSelection = new Set(),
   wsSerial = 0,
-  selectedBatch = null,
   pendingMonitorUrl = null;
 const ws = $('#workspace-content');
 function button(text, fn, cls = 'secondary') {
@@ -93,7 +92,6 @@ async function workspaceLoad() {
       'p',
       {
         evidence: 'Opening the local evidence index…',
-        batch: 'Reading saved batches and dispatch receipts…',
         intelligence: 'Preparing the local intelligence workspace…',
         playbooks: 'Opening saved playbooks and scheduler status…',
         watch: 'Reading source-monitor history…',
@@ -107,14 +105,10 @@ async function workspaceLoad() {
     else if (wsTab === 'intelligence') node = intelligencePage();
     else if (wsTab === 'playbooks') node = await fwPlaybooksPage();
     else if (wsTab === 'evidence') node = await evidencePage(serial);
-    else if (wsTab === 'batch') node = await batchPage(serial);
     else if (wsTab === 'watch') node = await watchPage(serial);
     else if (wsTab === 'strategy') node = await strategyPage();
     else if (wsTab === 'retrieve') node = await retrievalPage();
-    else if (wsTab === 'benchmark') {
-      node = await benchmarkPage();
-      node.prepend(fwCalibrationPanel());
-    } else node = await providersPage();
+    else node = await providersPage();
     if (serial === wsSerial) ws.replaceChildren(node);
   } catch (e) {
     if (serial === wsSerial) ws.replaceChildren(notice('Workspace unavailable: ' + e.message));
@@ -269,51 +263,6 @@ async function evidencePage(serial) {
     'primary',
   );
   const verificationBar = append(E('div', null, 'ws-actions'), consent[0], verify);
-  const synthPanel = E('div');
-  const previewBtn = button('Preview optional DeepSeek synthesis', async () => {
-    synthPanel.replaceChildren();
-    try {
-      const preview = await api('/api/evidence/synthesis-preview', {
-        report_id: evidenceReport,
-        claim_ids: [...evidenceSelection],
-      });
-      const section = group(
-        'Approve exact public evidence',
-        'OpenCode + DeepSeek Flash receives this text only. One paid request, no search, no human review notes, no automatic fallback.',
-      );
-      const text = E('pre', preview.text, 'synth-preview');
-      const [agree, ok] = check('Approve this exact text for paid DeepSeek synthesis. This does not verify claims.');
-      const go = button(
-        'Synthesize with DeepSeek',
-        async () => {
-          try {
-            const run = await api('/api/evidence/synthesize', {
-              report_id: evidenceReport,
-              claim_ids: [...evidenceSelection],
-              digest: preview.digest,
-              consent: ok.checked,
-            });
-            openJob(run);
-          } catch (e) {
-            callError(section, e);
-          }
-        },
-        'primary',
-      );
-      const settings = E('details', null, 'ws-details');
-      settings.append(
-        E('summary', 'Fixed provider instructions and limits'),
-        E('pre', preview.fixed_instructions, 'synth-preview'),
-        hint(
-          preview.model + ' · ' + preview.destination + ' · ' + preview.max_output_tokens + ' maximum output tokens',
-        ),
-      );
-      section.append(text, settings, agree, go);
-      synthPanel.append(section);
-    } catch (e) {
-      callError(synthPanel, e);
-    }
-  });
   inspector.append(tools, verificationBar, claims);
   const draw = () => {
     claims.replaceChildren();
@@ -423,113 +372,7 @@ async function openSource(id, host) {
     callError(host, e);
   }
 }
-async function batchPage(serial) {
-  const root = E('div');
-  root.append(
-    fwBatchComposer((b) => {
-      selectedBatch = b.id;
-      workspaceLoad();
-    }),
-  );
-  const list = await api('/api/batches');
-  const saved = group(
-    'Saved batches',
-    'Paused and interrupted batches do not automatically launch new jobs after restart.',
-  );
-  for (const b of list) {
-    saved.append(
-      append(
-        E('div', null, 'ws-row'),
-        append(
-          E('div'),
-          E('strong', (b.pilot_mode ? 'Pilot · ' : '') + b.count + ' companies · ' + b.state),
-          hint(
-            'Jobs used ' +
-              b.attempts_used +
-              '/' +
-              b.max_jobs +
-              ' · dispatches ' +
-              (b.dispatches_used ?? 'unknown') +
-              '/' +
-              (b.max_dispatches ?? 'unknown') +
-              ' · ' +
-              asText(b.counts),
-          ),
-        ),
-        button('Open batch', () => {
-          selectedBatch = b.id;
-          workspaceLoad();
-        }),
-      ),
-    );
-  }
-  if (!list.length) saved.append(hint('No batches yet.'));
-  root.append(saved);
-  if (selectedBatch && list.some((x) => x.id === selectedBatch)) {
-    const d = await api('/api/batches/' + selectedBatch);
-    const detail = group('Batch progress', d.state + ' · ' + d.attempts_used + '/' + d.max_jobs + ' accepted jobs');
-    detail.append(
-      hint(
-        'Provider dispatches: ' +
-          (d.dispatches_used ?? 'unknown') +
-          '/' +
-          (d.max_dispatches ?? 'unknown') +
-          ' · remaining ' +
-          (d.dispatches_remaining ?? 'unknown') +
-          ' · per job ' +
-          (d.request_cap ?? 'unknown') +
-          '. Cost is not metered in dollars.',
-      ),
-    );
-    const ctrl = E('div', null, 'ws-actions');
-    for (const [label, action] of [
-      ['Pause after active job', 'pause'],
-      ['Resume', 'resume'],
-      ['Cancel batch', 'cancel'],
-    ])
-      ctrl.append(
-        button(label, async () => {
-          try {
-            await api('/api/batches/' + d.id + '/' + action, {});
-            workspaceLoad();
-          } catch (e) {
-            callError(detail, e);
-          }
-        }),
-      );
-    ctrl.append(button('Refresh', workspaceLoad));
-    detail.append(ctrl);
-    for (const item of d.items) {
-      const row = E('div', null, 'ws-row');
-      row.append(append(E('div'), E('strong', item.company), hint(item.state + ' · ' + (item.detail || ''))));
-      if (item.run_id)
-        row.append(
-          button('View run', async () => {
-            try {
-              openJob(await api('/api/runs/' + item.run_id));
-            } catch (e) {
-              callError(detail, e);
-            }
-          }),
-        );
-      if (['failed', 'interrupted', 'cancelled', 'clarification'].includes(item.state))
-        row.append(
-          button('Retry', async () => {
-            try {
-              await api('/api/batches/' + d.id + '/retry', { index: item.index });
-              workspaceLoad();
-            } catch (e) {
-              callError(detail, e);
-            }
-          }),
-        );
-      if (d.pilot_mode) fwPilotReceipt(d, item, row);
-      detail.append(row);
-    }
-    root.append(detail);
-  }
-  return root;
-}
+
 async function watchPage(serial) {
   const root = E('div'),
     section = group(
@@ -794,192 +637,6 @@ function renderSpecial(d, j) {
   content.append(sources);
   root.append(content);
   view('report');
-}
-
-function fwBatchComposer(onCreated) {
-  const host = group(
-      'Create a batch',
-      'Use a short pilot to measure completion, evidence gaps and review effort before scaling. Only one research job may run at a time.',
-    ),
-    form = E('form');
-  form.className = 'fw29-form';
-  const src = E('textarea');
-  src.rows = 6;
-  src.maxLength = 200000;
-  src.placeholder = 'One company per line, or CSV with company, website and market columns';
-  src.required = true;
-  src.setAttribute('aria-label', 'Company list or CSV');
-  const file = E('input');
-  file.type = 'file';
-  file.accept = '.csv,.txt';
-  const mode = E('select');
-  mode.setAttribute('aria-label', 'Batch mode');
-  mode.append(intelOpt('standard', 'Standard batch'), intelOpt('pilot', 'Pilot · 5–10 distinct companies'));
-  const jobs = intelInput('input', { type: 'number', min: 1, max: 200, required: true, step: 1 }),
-    cap = E('select'),
-    total = intelInput('input', { type: 'number', min: 1, max: 400, required: true, step: 1 });
-  jobs.value = '20';
-  total.value = '40';
-  cap.append(intelOpt('1', '1 · no repair'), intelOpt('2', '2 · at most one repair'));
-  cap.value = '2';
-  cap.setAttribute('aria-label', 'Dispatch ceiling per job');
-  jobs.setAttribute('aria-label', 'Maximum accepted jobs (including explicit retries)');
-  total.setAttribute('aria-label', 'Aggregate provider dispatch ceiling');
-  const [backgroundLine, background] = check(
-    'Allow this approved batch to dispatch within these ceilings while the separately enabled background helper runs. This does not enable or install the helper.',
-  );
-  const controls = E('div', null, 'fw29-fields');
-  controls.append(
-    labeled('Maximum accepted jobs (including explicit retries)', jobs),
-    labeled('Dispatch ceiling per job', cap),
-    labeled('Aggregate provider dispatch ceiling', total),
-  );
-  const note = E('p', null, 'meta'),
-    [line, yes] = check(
-      'I approve the named companies, maximum jobs and provider dispatches for this batch. Codex usage is unmetered in dollars.',
-    );
-  const go = E('button', 'Start batch', 'primary');
-  go.type = 'submit';
-  go.disabled = true;
-  const msg = E('div');
-  msg.setAttribute('aria-live', 'polite');
-  let busy = false;
-  function policy(reset = true) {
-    if (reset) yes.checked = false;
-    const k = Number(jobs.value) * Number(cap.value);
-    total.max = String(Math.min(400, Math.max(1, k)));
-    note.textContent =
-      'At most ' +
-      (jobs.value || '0') +
-      ' accepted jobs and ' +
-      (total.value || '0') +
-      ' provider dispatches across the batch, including repairs. Cost: unmetered subscription. ' +
-      (mode.value === 'pilot' ? 'Pilot requires 5–10 distinct companies.' : '');
-    go.disabled = busy || !yes.checked || !src.value.trim() || !form.checkValidity();
-  }
-  mode.onchange = () => {
-    if (mode.value === 'pilot') {
-      jobs.value = '10';
-      cap.value = '1';
-      total.value = '10';
-      jobs.max = '20';
-    } else {
-      jobs.max = '200';
-      jobs.value = '20';
-      cap.value = '2';
-      total.value = '40';
-    }
-    policy();
-  };
-  jobs.oninput = () => policy();
-  cap.onchange = () => {
-    total.value = String(Math.min(+jobs.value * +cap.value, +total.value || 400));
-    policy();
-  };
-  total.oninput = () => policy();
-  background.onchange = () => policy();
-  src.oninput = () => policy();
-  yes.onchange = () => policy(false);
-  file.onchange = async () => {
-    if (file.files?.[0]) {
-      if (file.files[0].size > 200000) {
-        msg.textContent = 'File too large; use a CSV under 200 KB.';
-        file.value = '';
-        return;
-      }
-      src.value = await file.files[0].text();
-      policy();
-    }
-  };
-  form.append(
-    labeled('Batch mode', mode),
-    src,
-    intelFold('Import list or edit dispatch ceilings', labeled('Or import a CSV', file), controls, backgroundLine),
-    note,
-    line,
-    go,
-    msg,
-  );
-  host.append(form);
-  policy(false);
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    if (busy || !yes.checked || !form.reportValidity()) return;
-    busy = true;
-    go.disabled = true;
-    msg.textContent = 'Saving the approved batch and its ceilings…';
-    try {
-      const b = await api('/api/batches', {
-        companies: src.value,
-        max_jobs: +jobs.value,
-        request_cap: +cap.value,
-        max_dispatches: +total.value,
-        pilot_mode: mode.value === 'pilot',
-        background_allowed: background.checked,
-        budget_usd: null,
-        consent: true,
-      });
-      onCreated(b);
-    } catch (e) {
-      msg.setAttribute('role', 'alert');
-      msg.textContent = e.message;
-      yes.checked = false;
-    } finally {
-      busy = false;
-      policy(false);
-    }
-  };
-  return host;
-}
-function fwPilotReceipt(b, item, row) {
-  const vals = (typeof item.metrics === 'object' && item.metrics) || {};
-  const meter = E('dl', null, 'run-receipt');
-  for (const [k, title] of [
-    ['elapsed_seconds', 'Elapsed seconds'],
-    ['searches', 'Reported searches'],
-    ['validation', 'Validation'],
-    ['operator_review_minutes', 'Operator review (min)'],
-    ['abstention_reason', 'Reason for abstention'],
-  ]) {
-    const v = item[k] ?? vals[k];
-    meter.append(append(E('div'), E('dt', title), E('dd', v == null || v === '' ? 'Not recorded' : fwString(v))));
-  }
-  const m = intelInput('input', {
-    type: 'number',
-    min: 0,
-    max: 1440,
-    step: '.1',
-    placeholder: 'Actual minutes worked',
-  });
-  m.setAttribute('aria-label', 'Operator review minutes for ' + item.company);
-  if (item.operator_review_minutes != null) m.value = item.operator_review_minutes;
-  const out = E('p', '', 'meta');
-  out.setAttribute('role', 'status');
-  const save = button('Save review minutes', async () => {
-    if (m.value === '' || !m.reportValidity()) {
-      out.textContent = 'Enter a non-negative time in minutes.';
-      return;
-    }
-    save.disabled = true;
-    try {
-      await api('/api/batches/' + encodeURIComponent(b.id) + '/review', {
-        index: item.index,
-        operator_review_minutes: +m.value,
-      });
-      out.textContent = 'Recorded locally.';
-      const dd = meter.querySelectorAll('dd')[3];
-      if (dd) dd.textContent = m.value;
-    } catch (e) {
-      out.textContent = e.message;
-    } finally {
-      save.disabled = false;
-    }
-  });
-  const box = E('div');
-  box.append(meter);
-  if (item.state === 'ready') box.append(labeled('Operator review minutes', m), save, out);
-  else box.append(hint('Review time can be recorded only after this report is ready.'));
-  row.append(intelFold('Pilot metrics · ' + item.company, box));
 }
 
 async function fwPlaybooksPage() {

@@ -1,8 +1,7 @@
 """DeepDive assumption overlay, separate from strict saved dossiers. No network, credentials, LLM or disk writes."""
 
-import json, math, re, hashlib
+import json, re, hashlib
 from decimal import Decimal as D, ROUND_FLOOR, ROUND_HALF_UP, ROUND_CEILING
-from pathlib import Path
 from datetime import date
 from urllib.parse import urlsplit
 import intelligence
@@ -129,10 +128,6 @@ def _ids(ids, src, observed=True):
         and 0 < len(ids) <= 40
         and all(isinstance(i, str) and i in src and (not observed or src[i]["access"] == "observed") for i in ids)
     )
-
-
-def pilot():
-    return json.loads((Path(__file__).parent / "examples" / "guesstimate-pilot.json").read_text())
 
 
 def _term_binding(a):
@@ -321,36 +316,6 @@ def _share_alloc(pool_d, shares, keys):
     return pct, amounts, rest
 
 
-def _ui_basis(c, src):
-    a = c.get("planning_basis") or {}
-    nominal = a.get("amount")
-    if nominal is None:
-        return None
-    if (
-        not _ids(a.get("source_ids"), src, False)
-        or not any(src[i]["access"] == "observed" for i in a["source_ids"])
-        or a.get("currency") != "USD"
-        or a.get("unit") not in ("USD/year", "USD/month")
-    ):
-        return None
-    amount = decimal(nominal)
-    if amount == 0:
-        return None
-    return {
-        "label": txt(a.get("label"), 400) or "Reported company measure",
-        "metric": txt(a.get("metric"), 180) or "company run-rate signal",
-        "period": txt(a.get("period") or a.get("reported_at"), 220) or "Period not independently established",
-        "original_amount": num(amount),
-        "original_unit": a["unit"],
-        "bound_kind": txt(a.get("bound_kind"), 80) or "reported_reference",
-        "source_ids": a["source_ids"],
-        "observed_source_ids": [i for i in a["source_ids"] if src[i]["access"] == "observed"],
-        "supplementary_source_ids": [i for i in a["source_ids"] if src[i]["access"] != "observed"],
-        "limitations": txt(a.get("qualification") or a.get("limitations"), 1100)
-        or "Company-wide source signal, not buyer commitment.",
-    }
-
-
 def signed_number(x):
     if type(x) not in (int, float, str, D) or len(str(x)) > 80:
         raise ValueError("Invalid signed measurement.")
@@ -364,7 +329,6 @@ def signed_number(x):
 
 
 def _custom_generic(s, src):
-    keys = ("metric_label", "metric_unit", "metric_range")
     touched = "metric_range" in s
     if touched:
         lab = txt(s.get("metric_label"), 120, True)
@@ -439,59 +403,6 @@ def _historical_date(s):
     return intelligence._date(s)
 
 
-def _cohort(c, src):
-    rc = c.get("reported_lab_count") or {}
-    if (
-        type(rc.get("value")) is int
-        and 1 <= rc["value"] <= 12
-        and _ids(rc.get("source_ids"), src, False)
-        and any(src[i]["access"] == "observed" for i in rc["source_ids"])
-    ):
-        return rc
-    return {}
-
-
-def _comps(pack, settings, src):
-    out = []
-    chosen = settings.get("comparable_id")
-    volume = whole(settings.get("task_volume", 1), 1, 1000000, "Comparable quantity")
-    for r in pack.get("market_comparables", []):
-        if not _ids(r.get("source_ids"), src):
-            continue
-        k = r["type"]
-        compatible = (
-            k in ("per_task", "per_deal")
-            and r.get("currency") == "USD"
-            and r.get("unit") == k
-            and r.get("low") is not None
-            and r.get("high") is not None
-        )
-        # One control is quantity for the currently selected type only; a task count never gets reused as a deal count.
-        active = (chosen or "epoch-task") == r["id"]
-        v = volume if active and compatible else 1 if compatible else None
-        lo = hi = None
-        if compatible:
-            l, h = interval([r["low"], r["high"]])
-            lo = num(l * v)
-            hi = num(h * v)
-        out.append(
-            {
-                **r,
-                "volume": v,
-                "scenario_low": lo,
-                "scenario_high": hi,
-                "selected": active,
-                "can_scale": compatible,
-                "reason": "One-off procurement sensitivity at the cited unit and supplied quantity; not a measured contract or annual fee."
-                if compatible
-                else "Different unit or missing price; cannot apply this multiplier or qualitative range automatically.",
-            }
-        )
-    if chosen is not None and not any(r["id"] == chosen and r["can_scale"] for r in out):
-        raise ValueError("Choose a compatible per-task or per-deal example; cannot mix pricing bases.")
-    return out
-
-
 def _generic_records(body):
     out = []
     for r in intelligence._list(body.get("records", []), 200, "Records"):
@@ -529,12 +440,11 @@ def _report_records(body):
     return src, notes
 
 
-def run(body, pack=None):
+def run(body):
     if not isinstance(body, dict):
         raise ValueError("Expected JSON object.")
-    is_pilot = body.get("pilot", False)
-    if type(is_pilot) is not bool:
-        raise ValueError("pilot must be a boolean.")
+    if body.get("pilot"):
+        raise ValueError("No pilot evidence is included in this build.")
     settings = body.get("settings", {})
     if not isinstance(settings, dict):
         raise ValueError("Invalid scenario settings.")
@@ -565,71 +475,39 @@ def run(body, pack=None):
     if set(settings) - allowed:
         raise ValueError("Unsupported scenario setting; use explicit typed controls.")
     mapping = None
-    if is_pilot:
-        if set(body) - {"pilot", "company_id", "settings", "mapping_selection"}:
-            raise ValueError("Pilot evidence is pinned; use generic mode for imported records or anchors.")
-        pack = pilot() if pack is None else pack
-        c = next((x for x in pack["companies"] if x["id"] == body.get("company_id", "arcfront")), None)
-        if c is None:
-            raise ValueError("Unknown pilot company.")
-        # The bundled source pack has human-reviewed origin and time precision. Don't force dates to an invented day.
-        src = _unique_rows(pack["records"])
-        subject = c["name"]
-        topic = pack.get("topic") or subject
-        rel = c["relationships"]
-        sectors = c["sectors"]
-        anchor = _ui_basis(c, src)
-        reported = _cohort(c, src)
-        strict = _strict({}, [], src)
-        mapping = gs_mapping.curated_mapping(c, pack, whole(settings.get("months", 12), 1, 12, "Planning months"))
-        if body.get("mapping_selection") is not None:
-            # A manual additional selection replaces, never supplements, the default
-            # company reference and count. Choosing only a cohort cannot backdoor a default USD reference.
-            anchor, selected = gs_mapping.choose(mapping, body["mapping_selection"], settings)
-            reported = selected or {}
-        if c.get("undisclosed_reason"):
-            strict["reason"] = txt(c["undisclosed_reason"], 1200)
-        general_target = {}
-    else:
-        subject = txt(body.get("subject") or body.get("topic"), 200, True)
-        topic = txt(body.get("topic") or subject, 400, True)
-        src, skip_notes = _report_records(body) if "report_context" in body else (_generic_records(body), [])
-        pack = {}
-        c = {}
-        rel = []
-        sectors = []
-        anchor = None
-        reported = {}
-        if "report_context" in body:
-            mapping = gs_mapping.analyze(
-                subject,
-                topic,
-                body["report_context"],
-                src,
-                pilot(),
-                whole(settings.get("months", 12), 1, 12, "Planning months"),
-                skip_notes,
-            )
-            anchor, cohort = gs_mapping.choose(mapping, body.get("mapping_selection"), settings)
-            reported = cohort or {}
-        elif body.get("mapping_selection"):
-            raise ValueError("A source selection must be bound to the report context.")
-        if "task_volume" in settings:
-            whole(settings["task_volume"], 1, 1000000, "Comparable quantity")
-        if settings.get("comparable_id") is not None or settings.get("task_volume", 1) != 1:
-            raise ValueError(
-                "Market-comparable controls are available only for the curated pilot. Use a typed unit model for other reports."
-            )
-        general_target = body.get("target", {})
-        if not isinstance(general_target, dict):
-            raise ValueError("Expected a typed target object.")
-        if general_target.get("seller") not in (None, subject):
-            raise ValueError("Target seller disagrees with selected report subject.")
-        strict = _strict({**general_target, "seller": subject}, body.get("evidence_anchors", []), src)
+    subject = txt(body.get("subject") or body.get("topic"), 200, True)
+    topic = txt(body.get("topic") or subject, 400, True)
+    src, skip_notes = _report_records(body) if "report_context" in body else (_generic_records(body), [])
+    anchor = None
+    reported = {}
+    if "report_context" in body:
+        mapping = gs_mapping.analyze(
+            subject,
+            topic,
+            body["report_context"],
+            src,
+            {},
+            whole(settings.get("months", 12), 1, 12, "Planning months"),
+            skip_notes,
+        )
+        anchor, cohort = gs_mapping.choose(mapping, body.get("mapping_selection"), settings)
+        reported = cohort or {}
+    elif body.get("mapping_selection"):
+        raise ValueError("A source selection must be bound to the report context.")
+    if "task_volume" in settings:
+        whole(settings["task_volume"], 1, 1000000, "Comparable quantity")
+    if settings.get("comparable_id") is not None or settings.get("task_volume", 1) != 1:
+        raise ValueError("Market comparables are not included in this build. Use a typed unit model.")
+    general_target = body.get("target", {})
+    if not isinstance(general_target, dict):
+        raise ValueError("Expected a typed target object.")
+    if general_target.get("seller") not in (None, subject):
+        raise ValueError("Target seller disagrees with selected report subject.")
+    strict = _strict({**general_target, "seller": subject}, body.get("evidence_anchors", []), src)
     agree = settings.get("align_periods", False)
     if type(agree) is not bool:
         raise ValueError("Period alignment must be explicitly true or false.")
-    if not is_pilot and "align_periods" in settings:
+    if "align_periods" in settings:
         raise ValueError("For report evidence, approve time alignment on the reviewed source selection.")
     if agree and (not reported or "buyer_count" in settings):
         raise ValueError("Choose a single cohort basis: align the reported cohort or supply a hypothetical count.")
@@ -644,8 +522,6 @@ def run(body, pack=None):
     share = decimal(settings.get("share_pct", 50), 100)
     labels = SECTORS.copy()
     if "sector_labels" in settings:
-        if is_pilot:
-            raise ValueError("Pilot sector definitions are fixed. Use a generic analysis for alternate categories.")
         l = settings["sector_labels"]
         if not isinstance(l, dict) or set(l) - set(labels):
             raise ValueError("Invalid category labels.")
@@ -665,7 +541,7 @@ def run(body, pack=None):
             "limitations": "Set a personal planning budget or use the normalized scale. Neither is evidence of sales.",
         }
     if "pool_amount" in settings or "pool_unit" in settings:
-        if is_pilot or "budget_usd" in settings or "pool_amount" not in settings or "pool_unit" not in settings:
+        if "budget_usd" in settings or "pool_amount" not in settings or "pool_unit" not in settings:
             raise ValueError(
                 "A custom generic planning pool needs both amount and unit and cannot be combined with USD budget."
             )
@@ -701,11 +577,6 @@ def run(body, pack=None):
     if anchor.get("mapping_kind") == "product_line" and basis_code == "company_reference":
         basis = "Product-line sensitivity only: hold the selected finite endpoint of the reported product range unchanged. Subset of the company, not incremental revenue or a lab contract."
         basis_code = "product_reference"
-    if mapping and is_pilot:
-        if basis_code in ("user_budget", "normalized", "user_quantity"):
-            mapping["applied"]["scale_id"] = None
-        if use_reported and "buyer_count" not in settings:
-            mapping["applied"]["cohort_id"] = mapping["recommendation"]["cohort_id"]
     current = money(pool * share / 100)
     rows = ["Lab slot " + str(i) for i in range(1, n + 1)] if n else ["Unknown buyer"]
     pcts, ra, rr = _share_alloc(current, settings.get("buyer_shares", {}), rows)
@@ -780,7 +651,6 @@ def run(body, pack=None):
             }
         )
     field, unit_model = _custom_generic(settings, src)
-    comps = _comps(pack, settings, src) if is_pilot else []
     assumptions = [
         "Scale is a scenario and is not a disclosed contract.",
         "Target-segment share is an editable hypothesis, not a prevalence estimate.",
@@ -810,7 +680,7 @@ def run(body, pack=None):
         "mapping": mapping,
         "topic": topic,
         "subject": subject,
-        "company_id": c.get("id"),
+        "company_id": None,
         "strict": strict,
         "anchor": anchor,
         "scenario": {
@@ -858,9 +728,9 @@ def run(body, pack=None):
         "allocation": flow,
         "generic_field": field,
         "unit_model": unit_model,
-        "comparables": comps,
-        "relationships": rel,
-        "sectors": sectors,
+        "comparables": [],
+        "relationships": [],
+        "sectors": [],
         "records": list(src.values()),
         "gaps": gaps,
         "output_policy": "Private local calculation; guesses are an opt-in sidecar, never saved as verified facts. Unknown dates, sources, ranges and counts remain explicit.",

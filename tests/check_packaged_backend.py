@@ -1,4 +1,4 @@
-import os, sys, tempfile, subprocess, urllib.request, json, time
+import sys, tempfile, subprocess, urllib.request, json
 from pathlib import Path
 
 res = Path(sys.argv[1])
@@ -32,7 +32,6 @@ with tempfile.TemporaryDirectory(prefix='deepdive-package-test-') as root:
         assert b'DeepDive' in get('/')
         assert json.loads(get('/api/runner/preflight'))['status'] == 'keys_required'
         assert not (backend / 'runs').exists()
-        assert not (backend / 'examples/mirra.json').exists()
         assert b'Grok + Free OpenCode + Tavily' in get('/')
         print('PASS signed backend: independent storage, blank keys, no previous reports, DeepDive engine only.')
     finally:

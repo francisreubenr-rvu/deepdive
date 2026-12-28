@@ -10,11 +10,9 @@ from contextlib import closing, suppress
 import datetime as dt
 import hashlib
 import json
-import os
 import ipaddress
 import math
 import http.client
-from pathlib import Path
 import re
 import socket
 import sys
@@ -742,7 +740,7 @@ def run(body):
 
     for record in raw:
         r = _record(record)
-        rid, url, ch = r["id"], r["url"], r["channel"]
+        rid, ch = r["id"], r["channel"]
         if rid in by_input_id and {k: v for k, v in by_input_id[rid].items() if k != "chronology"} != r:
             raise ValueError("A source ID cannot represent two different records or revisions.")
         by_input_id[rid] = r
@@ -1235,7 +1233,7 @@ def plan(body):
                     "scope": "One bounded Hacker News index query for the public topic, retaining only specific links of the selected channel. Often empty; not the native social feed or platform-wide ranking.",
                 }
             )
-        for provider, label2 in (("brave", "Brave Search"), ("tavily", "Tavily Search")):
+        for provider, label2 in (("tavily", "Tavily Search"),):
             opts.append(
                 {
                     "id": provider,
@@ -1386,11 +1384,7 @@ def discover(body, store):
     ch = body.get("channel")
     provider = body.get("provider")
     limit = _whole(body.get("limit", 5), 1, 50, "Lookup result cap")
-    if (
-        ch not in CHANNELS
-        or provider not in (*_PUBLIC, "brave", "tavily")
-        or (provider == "public_news" and ch != "web")
-    ):
+    if ch not in CHANNELS or provider not in (*_PUBLIC, "tavily") or (provider == "public_news" and ch != "web"):
         raise ValueError("Select one available channel and matching index.")
     if body.get("consent") is not True:
         raise ValueError("Approve sending this public query to the selected index first.")
@@ -1413,11 +1407,11 @@ def discover(body, store):
             "limitations": notes,
             "search_attempts": count,
             "model_calls": 0,
-            "metered": provider in ("brave", "tavily"),
+            "metered": provider == "tavily",
         }
 
     try:
-        if provider in ("brave", "tavily"):
+        if provider == "tavily":
             opts = {r["id"]: r for r in retrieval.discovery_options()}
             if not opts[provider]["available"]:
                 return resp(
@@ -1442,7 +1436,7 @@ def discover(body, store):
                 rows = _public_rows(provider, q, min(50, limit * 3) if ch != "web" else limit)
             else:
                 rows = retrieval._api(provider, q, normalize=canonical)
-        except (OSError, http.client.HTTPException, ValueError) as e:
+        except (OSError, http.client.HTTPException, ValueError):
             # No provider body, credentials, request headers or arbitrary exception text in responses.
             return resp(
                 "unavailable",

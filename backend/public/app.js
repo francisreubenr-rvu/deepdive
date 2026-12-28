@@ -4,7 +4,6 @@ let token,
   current,
   timer,
   reportData,
-  example = false,
   engineConfig = null;
 // This interface is intentionally light-only.
 document.documentElement.dataset.theme = 'light';
@@ -74,13 +73,6 @@ document.addEventListener('click', (e) => {
 $('.brand').onclick = (e) => {
   e.preventDefault();
   view('new');
-};
-$('#sample').onclick = async () => {
-  try {
-    render(await api('/api/example'), null, true);
-  } catch (e) {
-    $('#form-message').textContent = e.message;
-  }
 };
 let ddBrief = [];
 function ddRenderBrief() {
@@ -210,7 +202,7 @@ async function showJob(j) {
         {
           const d = await api('/api/runs/' + j.id + '/dossier.json');
           if (j.kind && j.kind !== 'competitor' && typeof renderSpecial === 'function') renderSpecial(d, j);
-          else render(d, j.id, false);
+          else render(d, j.id);
           unreadPages(j);
         }
       } catch (e) {
@@ -1015,20 +1007,9 @@ function entry(title, body, sub, item) {
     cites(item),
   );
 }
-function downloadExample() {
-  if (window.webkit?.messageHandlers?.native) {
-    window.webkit.messageHandlers.native.postMessage({ action: 'downloadExample' });
-    return;
-  }
-  const a = E('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(reportData, null, 2)], { type: 'application/json' }));
-  a.download = 'mirra-pilot.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-function render(d, id, isExample) {
+
+function render(d, id) {
   reportData = d;
-  example = isExample;
   const root = $('#report-body');
   root.replaceChildren();
   const s = d.scope,
@@ -1036,7 +1017,7 @@ function render(d, id, isExample) {
   const nameLine = append(
     E('div', null, 'report-title-line'),
     E('h1', s.company),
-    E('span', (isExample ? 'PILOT · ' : '') + d.status.toUpperCase(), 'badge ' + d.status),
+    E('span', d.status.toUpperCase(), 'badge ' + d.status),
   );
   header.append(nameLine, E('p', s.offer, 'report-offer'));
   const scopeGrid = E('dl', null, 'scope-grid');
@@ -1074,16 +1055,6 @@ function render(d, id, isExample) {
       a.href = '/api/runs/' + id + '/' + f;
       actions.append(a);
     }
-  } else {
-    const a = window.webkit?.messageHandlers?.native
-      ? E('a', 'Export pilot JSON', 'secondary')
-      : E('button', 'Export pilot JSON', 'secondary');
-    if (a.tagName === 'A') a.href = '/api/example';
-    else a.onclick = downloadExample;
-    actions.append(a);
-    const m = E('a', 'Export pilot Markdown', 'secondary');
-    m.href = '/api/example.md';
-    actions.append(m);
   }
   if (id && typeof openEvidence === 'function') {
     const inspect = E('button', 'Inspect evidence', 'secondary');
@@ -1102,7 +1073,7 @@ function render(d, id, isExample) {
       subject: s.company,
       ordinary: true,
       report: d,
-      revision: d.report_hash || d.revision || id || (isExample ? 'bundled example' : 'local report'),
+      revision: d.report_hash || d.revision || id || 'local report',
     });
     overlay.classList.add('gs-report-context');
     root.append(overlay);
@@ -1407,7 +1378,7 @@ $('#pipeline').onchange = () => {
   $('#company-label').textContent =
     $('#pipeline').value === 'competitor' ? 'Company name' : 'Company, market or technical topic';
   $('#company').placeholder =
-    $('#pipeline').value === 'technical' ? 'e.g. macOS on-device speech engines' : 'e.g. Mirra Health Care';
+    $('#pipeline').value === 'technical' ? 'e.g. macOS on-device speech engines' : 'e.g. Example Robotics';
 };
 
 function updateEngine() {
@@ -2128,99 +2099,4 @@ function fwOriginPanel(runId) {
   }
   refresh();
   return panel;
-}
-function fwCalibrationPanel() {
-  const section = group(
-      'Held-out calibration',
-      'A frozen evaluation of a specific cohort, not a performance guarantee or a calibration of frontier-lab contracts.',
-    ),
-    out = E('div'),
-    load = button('View calibration readout', async () => {
-      load.disabled = true;
-      out.setAttribute('role', 'status');
-      out.replaceChildren(hint('Reading the packaged, held-out benchmark summary…'));
-      try {
-        const d = await api('/api/calibration');
-        if (!d || typeof d !== 'object') throw Error('Missing benchmark summary');
-        const tag = E('p', 'Readiness: ' + fwName(d.readiness || 'not available'), 'badge'),
-          desc = E('p', fwString(d.cohort) || 'The benchmark cohort is not documented.', 'meta');
-        out.replaceChildren(tag, desc);
-        const test = d.summary?.test,
-          methods =
-            test && typeof test === 'object'
-              ? ['baseline', 'challenger'].filter((k) => test[k] && typeof test[k] === 'object')
-              : [];
-        const finite = (v) => typeof v === 'number' && Number.isFinite(v),
-          nf = (v) =>
-            finite(v) ? new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 }).format(v) : 'Not measured';
-        if (!methods.length) {
-          out.append(
-            E(
-              'p',
-              'No verified held-out score is available. Test counts or passing software checks do not establish predictive accuracy.',
-              'notice',
-            ),
-          );
-        } else {
-          const rows = methods.map((k) => {
-            const m = test[k];
-            const pct =
-              finite(m.coverage) && m.coverage >= 0 && m.coverage <= 1 ? nf(100 * m.coverage) + '%' : 'Not measured';
-            const issued = Number.isInteger(m.issued) && m.issued > 0;
-            return [
-              fwName(k),
-              nf(m.n),
-              nf(m.issued),
-              nf(m.abstentions),
-              issued && Number.isInteger(m.covered) && m.covered >= 0 && m.covered <= m.issued
-                ? nf(m.covered) + ' / ' + nf(m.issued) + ' (' + pct + ')'
-                : 'Not measured',
-              issued && finite(m.median_absolute_percentage_error) && m.median_absolute_percentage_error >= 0
-                ? nf(m.median_absolute_percentage_error) + '%'
-                : 'Not measured',
-              issued && finite(m.mean_absolute_error_gbp) && m.mean_absolute_error_gbp >= 0
-                ? '£' + nf(m.mean_absolute_error_gbp)
-                : 'Not measured',
-              issued && finite(m.median_width_gbp) && m.median_width_gbp >= 0
-                ? '£' + nf(m.median_width_gbp)
-                : 'Not measured',
-            ];
-          });
-          out.append(
-            fwTable(
-              [
-                'Method',
-                'Test N',
-                'Issued',
-                'Abstained',
-                'Intervals covering actual / issued',
-                'Median absolute percentage error',
-                'Mean absolute error',
-                'Median interval width',
-              ],
-              rows,
-              'Test fold only · coverage is conditional on an issued interval',
-            ),
-          );
-          out.append(
-            E(
-              'p',
-              'Lower error does not imply narrower intervals or more complete coverage. This table reports only the supplied held-out cohort; it does not convert a conditional scenario into a buyer disclosure.',
-              'meta',
-            ),
-          );
-        }
-        if (d.fold_counts && Object.keys(d.fold_counts).length)
-          out.append(hint('Published fold sizes: ' + fwString(d.fold_counts)));
-        for (const note of fwArr(d.limitations)) out.append(hint(fwString(note)));
-        load.textContent = 'Refresh calibration readout';
-      } catch (err) {
-        out.replaceChildren(hint('Calibration readout unavailable. No accuracy estimate is inferred.'));
-        load.textContent = 'Retry calibration readout';
-      } finally {
-        load.disabled = false;
-      }
-    });
-  section.append(load, out);
-  return section;
 }

@@ -1,6 +1,5 @@
 """Read-only graph index over explicit, stored director receipts. No requests or inference."""
 
-from collections import defaultdict
 import json, re
 from urllib.parse import urlsplit
 

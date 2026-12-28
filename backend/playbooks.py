@@ -2,7 +2,6 @@
 source receipts or automatic job execution. A playbook is configuration only."""
 
 import datetime as dt, json, pathlib, sqlite3, uuid, re, hashlib, io, zipfile
-from budgeting import policy
 
 
 def text(v, label, limit, minimum=0):
@@ -32,7 +31,11 @@ def validate(body):
     research = body.get('research', {})
     if not isinstance(research, dict) or set(research) - {'request_cap', 'budget_usd'}:
         raise ValueError('Unsupported research defaults.')
-    research = policy(research)
+    if research.get('budget_usd') is not None:
+        raise ValueError('A dollar limit cannot be enforced here. Set it with the provider, and limit calls instead.')
+    calls = research.get('request_cap', 2)
+    if type(calls) is not int or not 1 <= calls <= 2:
+        raise ValueError('A playbook may save a limit of one or two Grok calls.')
     scenario = body.get('scenario', {})
     if not isinstance(scenario, dict) or set(scenario) - {
         'share_pct',
@@ -82,7 +85,7 @@ def validate(body):
         'name': name,
         'kind': kind,
         'scope': scope,
-        'research': {'request_cap': research['request_cap'], 'budget_usd': None},
+        'research': {'request_cap': calls, 'budget_usd': None},
         'scenario': scenario,
         'contract_receipt': {
             'version': 'fieldwork-2.9',

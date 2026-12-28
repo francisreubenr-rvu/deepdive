@@ -1,6 +1,6 @@
 """Explicit isolated synthetic provider/truth fixtures. Never packaged."""
 
-import os, sys, json
+import sys, json
 from pathlib import Path
 
 sys.path.insert(0, str(Path(sys.argv[1]).resolve()))

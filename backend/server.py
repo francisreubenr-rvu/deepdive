@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Local-only research workbench. No API keys, remote server or background scraping."""
 
-import argparse, datetime, html, ipaddress, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress, json, os, pathlib, re, secrets, signal, subprocess, sys, threading
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -14,10 +14,6 @@ RUNS.mkdir(parents=True, exist_ok=True)
 LOCK = threading.RLock()
 TOKEN = secrets.token_urlsafe(32)
 ACTIVE = {}
-MODELS = ['free-opencode', 'grok']
-EFFORT = 'bounded'
-LIMIT = 2_000_000
-CLI = '/usr/bin/false'
 FIELDS = ['website', 'linkedin', 'founder_bio', 'established', 'headcount', 'users_reach', 'revenue', 'funding']
 
 
@@ -137,12 +133,6 @@ def verify_identity(dossier, j):
             raise ValueError(
                 'The report name does not match the requested company. Provide the correct official domain or ask for clarification.'
             )
-
-
-def runner_preflight():
-    import deepdive_engine
-
-    return deepdive_engine.status()
 
 
 def citations(x):
@@ -349,8 +339,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {'error': 'Loopback only'})
         p = urlsplit(self.path).path
         try:
-            if p == '/api/config':
-                return self.reply(200, {'csrf': TOKEN, 'mode': 'local', 'models': MODELS, 'effort': EFFORT})
             if p == '/api/runs':
                 jobs = []
                 for f in RUNS.glob('*/job.json'):
@@ -359,10 +347,6 @@ class Handler(BaseHTTPRequestHandler):
                     except (OSError, ValueError):
                         pass
                 return self.reply(200, sorted(jobs, key=lambda j: j['created'], reverse=True))
-            if p == '/api/example':
-                return self.reply(404, {'error': 'No prior research is included.'})
-            if p == '/api/example.md':
-                return self.reply(404, {'error': 'No prior research is included.'})
             m = re.fullmatch(r'/api/runs/([a-f0-9]{32})(?:/(dossier\.json|dossier\.md))?', p)
             if m:
                 id, name = m.groups()

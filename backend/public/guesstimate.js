@@ -8,7 +8,6 @@ const GS_SECTORS = {
   other: 'Other',
   unattributed: 'Unattributed',
 };
-const GS_COMPANIES = { arcfront: 'Arcfront', mercor: 'Mercor', micro1: 'micro1' };
 const gsArr = (v) => (Array.isArray(v) ? v : []);
 const gsStr = (v, f = '') => (typeof v === 'string' || typeof v === 'number' ? String(v) : f);
 const gsHuman = (k) => gsStr(k).replaceAll('_', ' ');
@@ -382,7 +381,7 @@ function gsAssertResult(r, req) {
     !Array.isArray(r.records)
   )
     throw Error('Incomplete local result. No scenario was applied.');
-  if (req.pilot ? r.company_id !== req.company_id : r.subject !== req.subject || r.topic !== req.topic)
+  if (r.subject !== req.subject || r.topic !== req.topic)
     throw Error('The returned result belongs to a different subject. No scenario was applied.');
   const s = r.scenario;
   if (
@@ -665,15 +664,7 @@ function gsReviewEvidence(mapping, result, projection, selected, apply, skip, se
 }
 
 let gsViewCount = 0;
-function gsMount({
-  pilot = false,
-  topic = '',
-  subject = '',
-  autoOpen = false,
-  ordinary = false,
-  report = null,
-  revision = '',
-} = {}) {
+function gsMount({ topic = '', subject = '', autoOpen = false, ordinary = false, report = null, revision = '' } = {}) {
   const scope = gsPick(topic, gsPick(subject, 'Current report')),
     name = gsPick(subject, scope),
     shell = E('section', null, 'gs-shell');
@@ -717,7 +708,7 @@ function gsMount({
     shell.classList.add('gs-on');
     dispose = gsSession(
       panel,
-      { pilot, scope, name, ordinary, report, revision },
+      { scope, name, ordinary, report, revision },
       () => toggle.checked && session === epoch && shell.isConnected && !shell.closest('.view')?.hidden,
     );
   };
@@ -728,10 +719,8 @@ function gsMount({
   return shell;
 }
 function gsSession(panel, ctx, alive) {
-  const { pilot, scope, name, ordinary } = ctx;
-  const projection = !pilot
-    ? gsProject(ctx.report || {}, ordinary ? 'ordinary' : 'intelligence', ctx.revision, scope, name)
-    : null;
+  const { scope, name, ordinary } = ctx;
+  const projection = gsProject(ctx.report || {}, ordinary ? 'ordinary' : 'intelligence', ctx.revision, scope, name);
   const choices = projection?.report_context?.entities || [];
   let subjectName =
     choices.length === 1
@@ -740,7 +729,7 @@ function gsSession(panel, ctx, alive) {
         ? choices.find((e) => e.name === projection?.report_context.subject)?.name || ''
         : projection?.report_context.subject || name;
   panel.replaceChildren();
-  const title = E('h2', pilot ? 'Contract scenarios' : 'Planning scenarios'),
+  const title = E('h2', 'Planning scenarios'),
     intro = E(
       'p',
       ordinary
@@ -751,19 +740,14 @@ function gsSession(panel, ctx, alive) {
       'gs-deck',
     );
   panel.append(title, intro);
-  const mast = gsBox('gs-mast'),
-    company = E('select');
-  if (pilot) {
-    for (const [k, n] of Object.entries(GS_COMPANIES)) company.append(intelOpt(k, n));
-    mast.append(gsLabel('Company', company));
-  } else
-    mast.append(
-      E('strong', name),
-      E('p', 'Custom topic · starts in normalized planning units unless a USD budget is supplied.', 'gs-note'),
-    );
+  const mast = gsBox('gs-mast');
+  mast.append(
+    E('strong', name),
+    E('p', 'Custom topic · starts in normalized planning units unless a USD budget is supplied.', 'gs-note'),
+  );
   panel.append(mast);
   const subjectChoice = E('select');
-  if (!pilot && choices.length > 1) {
+  if (choices.length > 1) {
     subjectChoice.append(intelOpt('', 'Choose one dossier subject'));
     const labels = [...new Set(choices.map((e) => e.name))];
     for (const l of labels) subjectChoice.append(intelOpt(l, l));
@@ -793,9 +777,9 @@ function gsSession(panel, ctx, alive) {
   const setPrint = (phase, more = {}) =>
     window.DeepDiveGuesstimatePrint?.set(shell, {
       phase,
-      subject: pilot ? GS_COMPANIES[company.value] || 'Arcfront' : subjectName,
+      subject: subjectName,
       topic: scope,
-      asOf: projection?.report_context.as_of ?? (pilot ? '2026-12-28' : null),
+      asOf: projection?.report_context.as_of ?? null,
       ...more,
     });
   function stop() {
@@ -856,7 +840,6 @@ function gsSession(panel, ctx, alive) {
     if (b !== undefined) s.budget_usd = b;
     const bc = num(e.buyers, { integer: true, max: 12, min: 1 });
     if (bc !== undefined) s.buyer_count = bc;
-    else if (pilot && e.align && !e.alignWrap.hidden && e.align.checked) s.align_periods = true;
     const pct = (map, label) => {
       const o = {};
       for (const [key, i] of Object.entries(map)) {
@@ -872,40 +855,34 @@ function gsSession(panel, ctx, alive) {
     if (Object.keys(a).length) s.sector_shares = a;
     if (Object.keys(r).length) s.buyer_shares = r;
     if (e.comp.value) s.comparable_id = e.comp.value;
-    if (!pilot) {
-      const aliases = {};
-      for (const [k, i] of Object.entries(e.aliases)) if (i.value.trim()) aliases[k] = i.value.trim();
-      if (Object.keys(aliases).length) s.sector_labels = aliases;
-      const fields = [e.metricLabel.value.trim(), e.metricUnit.value.trim(), e.low.value, e.high.value];
-      if (fields.some(Boolean)) {
-        if (!fields.every(Boolean))
-          throw Error('Enter the metric name, unit and both endpoints, or clear all four fields.');
-        const lo = num(e.low, { required: true, min: -1e12 }),
-          hi = num(e.high, { required: true, min: -1e12 });
-        if (lo > hi) throw Error('Metric lower bound exceeds the upper bound.');
-        s.metric_label = fields[0];
-        s.metric_unit = fields[1];
-        s.metric_range = [lo, hi];
-      }
-      const us = [
-        e.rateLow.value,
-        e.rateHigh.value,
-        e.volume.value,
-        e.rateUnit.value.trim(),
-        e.volumeUnit.value.trim(),
-      ];
-      if (us.some(Boolean)) {
-        if (!us.every(Boolean)) throw Error('Enter both rate endpoints, a volume, and matching units.');
-        if (us[3].split('/').length !== 2 || us[3].split('/')[1].trim() !== us[4])
-          throw Error('Use a rate such as USD/task and the matching volume unit task.');
-        s.unit_rate_low = num(e.rateLow, { required: true });
-        s.unit_rate_high = num(e.rateHigh, { required: true });
-        if (s.unit_rate_high < s.unit_rate_low) throw Error('Unit price upper bound is below the lower bound.');
-        s.volume = num(e.volume, { required: true });
-        s.rate_unit = us[3];
-        s.volume_unit = us[4];
-      }
+
+    const aliases = {};
+    for (const [k, i] of Object.entries(e.aliases)) if (i.value.trim()) aliases[k] = i.value.trim();
+    if (Object.keys(aliases).length) s.sector_labels = aliases;
+    const fields = [e.metricLabel.value.trim(), e.metricUnit.value.trim(), e.low.value, e.high.value];
+    if (fields.some(Boolean)) {
+      if (!fields.every(Boolean))
+        throw Error('Enter the metric name, unit and both endpoints, or clear all four fields.');
+      const lo = num(e.low, { required: true, min: -1e12 }),
+        hi = num(e.high, { required: true, min: -1e12 });
+      if (lo > hi) throw Error('Metric lower bound exceeds the upper bound.');
+      s.metric_label = fields[0];
+      s.metric_unit = fields[1];
+      s.metric_range = [lo, hi];
     }
+    const us = [e.rateLow.value, e.rateHigh.value, e.volume.value, e.rateUnit.value.trim(), e.volumeUnit.value.trim()];
+    if (us.some(Boolean)) {
+      if (!us.every(Boolean)) throw Error('Enter both rate endpoints, a volume, and matching units.');
+      if (us[3].split('/').length !== 2 || us[3].split('/')[1].trim() !== us[4])
+        throw Error('Use a rate such as USD/task and the matching volume unit task.');
+      s.unit_rate_low = num(e.rateLow, { required: true });
+      s.unit_rate_high = num(e.rateHigh, { required: true });
+      if (s.unit_rate_high < s.unit_rate_low) throw Error('Unit price upper bound is below the lower bound.');
+      s.volume = num(e.volume, { required: true });
+      s.rate_unit = us[3];
+      s.volume_unit = us[4];
+    }
+
     return s;
   }
   function setSlots(n) {
@@ -949,7 +926,7 @@ function gsSession(panel, ctx, alive) {
     msg.replaceChildren();
     const e = {
       share: gsNum('50', 0, 100),
-      budget: gsNum('', 0, 1e12, 'any', pilot ? 'Use source pace, if available' : 'Use 100 planning units'),
+      budget: gsNum('', 0, 1e12, 'any', 'Use 100 planning units'),
       months: gsNum('12', 1, 12, 1),
       buyers: gsNum('', 1, 12, 1, 'No assumed count'),
       vol: gsNum('1', 1, 1000000, 1),
@@ -962,21 +939,11 @@ function gsSession(panel, ctx, alive) {
     editor = e;
     const fit = gsBox('gs-fields');
     fit.append(
-      gsLabel(pilot ? 'Illustrative lab share (%)' : 'Target-group share (%)', e.share),
+      gsLabel('Target-group share (%)', e.share),
       gsLabel('Custom budget (USD)', e.budget),
       gsLabel('Period (months)', e.months),
       gsLabel('Anonymous buyer count', e.buyers),
     );
-    const [alignWrap, align] = check(
-      'For this scenario only, assume the reported anonymous cohort covers the same period and exhausts the selected lab pool.',
-    );
-    e.alignWrap = alignWrap;
-    e.align = align;
-    alignWrap.hidden = true;
-    const alignNote = E('p', '', 'gs-note');
-    e.alignNote = alignNote;
-    const cohortReview = gsBox('gs-cohort-review');
-    cohortReview.append(alignNote, alignWrap);
     const sect = gsBox('gs-fields');
     for (const [k, n] of Object.entries(GS_SECTORS)) {
       if (k === 'unattributed') continue;
@@ -992,15 +959,15 @@ function gsSession(panel, ctx, alive) {
       ),
       sect,
     ];
-    if (!pilot) {
-      const labels = gsBox('gs-fields');
-      for (const [k, n] of Object.entries(GS_SECTORS)) {
-        const i = gsInput('', { type: 'text', maxlength: 40, placeholder: n });
-        e.aliases[k] = i;
-        labels.append(gsLabel(n + ' display name', i));
-      }
-      boxes.push(gsDetails('Rename categories for this topic', labels));
+
+    const labels = gsBox('gs-fields');
+    for (const [k, n] of Object.entries(GS_SECTORS)) {
+      const i = gsInput('', { type: 'text', maxlength: 40, placeholder: n });
+      e.aliases[k] = i;
+      labels.append(gsLabel(n + ' display name', i));
     }
+    boxes.push(gsDetails('Rename categories for this topic', labels));
+
     const sectFold = gsDetails('Allocate the scenario by sector', ...boxes),
       buyerFold = gsDetails(
         'Allocate anonymous buyer shares',
@@ -1017,45 +984,44 @@ function gsSession(panel, ctx, alive) {
     const adv = gsDetails(
       'Inspect or edit scenario assumptions',
       fit,
-      cohortReview,
       sectFold,
       buyerFold,
       gsDetails('Edit unit-rate comparables', cfit),
     );
-    if (!pilot) {
-      const custom = gsBox('gs-fields');
-      e.metricLabel = gsInput('', { maxlength: 70, placeholder: 'e.g. Annual inspected sites' });
-      e.metricUnit = gsInput('', { maxlength: 30, placeholder: 'e.g. sites/year' });
-      e.low = gsNum('', -1e12, 1e12);
-      e.high = gsNum('', -1e12, 1e12);
-      custom.append(
-        gsLabel('Custom metric name', e.metricLabel),
-        gsLabel('Custom metric unit', e.metricUnit),
-        gsLabel('Custom metric lower bound', e.low),
-        gsLabel('Custom metric upper bound', e.high),
-      );
-      adv.append(
-        gsDetails(
-          'Model another numeric field',
-          E('p', 'A user-entered range in its own units, never converted to a dollar claim.', 'gs-note'),
-          custom,
-        ),
-      );
-      const uv = gsBox('gs-fields');
-      e.rateLow = gsNum();
-      e.rateHigh = gsNum();
-      e.volume = gsNum();
-      e.rateUnit = gsInput('', { maxlength: 30, placeholder: 'e.g. USD/task' });
-      e.volumeUnit = gsInput('', { maxlength: 30, placeholder: 'e.g. task' });
-      uv.append(
-        gsLabel('Unit rate lower', e.rateLow),
-        gsLabel('Unit rate upper', e.rateHigh),
-        gsLabel('Conditional volume', e.volume),
-        gsLabel('Rate unit', e.rateUnit),
-        gsLabel('Volume unit', e.volumeUnit),
-      );
-      adv.append(gsDetails('Model a price times a volume', uv));
-    }
+
+    const custom = gsBox('gs-fields');
+    e.metricLabel = gsInput('', { maxlength: 70, placeholder: 'e.g. Annual inspected sites' });
+    e.metricUnit = gsInput('', { maxlength: 30, placeholder: 'e.g. sites/year' });
+    e.low = gsNum('', -1e12, 1e12);
+    e.high = gsNum('', -1e12, 1e12);
+    custom.append(
+      gsLabel('Custom metric name', e.metricLabel),
+      gsLabel('Custom metric unit', e.metricUnit),
+      gsLabel('Custom metric lower bound', e.low),
+      gsLabel('Custom metric upper bound', e.high),
+    );
+    adv.append(
+      gsDetails(
+        'Model another numeric field',
+        E('p', 'A user-entered range in its own units, never converted to a dollar claim.', 'gs-note'),
+        custom,
+      ),
+    );
+    const uv = gsBox('gs-fields');
+    e.rateLow = gsNum();
+    e.rateHigh = gsNum();
+    e.volume = gsNum();
+    e.rateUnit = gsInput('', { maxlength: 30, placeholder: 'e.g. USD/task' });
+    e.volumeUnit = gsInput('', { maxlength: 30, placeholder: 'e.g. task' });
+    uv.append(
+      gsLabel('Unit rate lower', e.rateLow),
+      gsLabel('Unit rate upper', e.rateHigh),
+      gsLabel('Conditional volume', e.volume),
+      gsLabel('Rate unit', e.rateUnit),
+      gsLabel('Volume unit', e.volumeUnit),
+    );
+    adv.append(gsDetails('Model a price times a volume', uv));
+
     const recalc = E('button', 'Recalculate scenario', 'primary');
     recalc.type = 'submit';
     e.recalc = recalc;
@@ -1063,7 +1029,7 @@ function gsSession(panel, ctx, alive) {
     form.append(adv);
     setSlots(0);
     const pb = window.fwScenarioPlaybookDraft,
-      nowSubject = pilot ? GS_COMPANIES[company.value] : subjectName;
+      nowSubject = subjectName;
     if (
       pb?.subject &&
       pb.subject.trim().toLowerCase() === nowSubject.trim().toLowerCase() &&
@@ -1094,7 +1060,6 @@ function gsSession(panel, ctx, alive) {
         for (const [k, v] of Object.entries(q.sector_labels || {})) if (e.aliases[k]) e.aliases[k].value = String(v);
         setSlots(+e.buyers.value || 0);
         for (const [k, v] of Object.entries(q.buyer_shares || {})) if (e.slotInputs[k]) e.slotInputs[k].value = v;
-        e.align.checked = false;
         selected = null;
         reviewed = false;
         adv.open = true;
@@ -1118,20 +1083,13 @@ function gsSession(panel, ctx, alive) {
     }
 
     form.oninput = (ev) => {
-      if (ev.target === e.months || ev.target === e.budget) {
-        e.align.checked = false;
-        if (!pilot && ev.target === e.months && selected) {
-          selected = null;
-          reviewed = false;
-        }
+      if (ev.target === e.months && selected) {
+        selected = null;
+        reviewed = false;
       }
       if (ev.target === e.buyers) {
-        if (e.buyers.value !== '') {
-          e.align.checked = false;
-          e.align.disabled = true;
-        } else e.align.disabled = false;
         setSlots(e.buyers.value === '' ? slotCount : Number(e.buyers.value));
-        if (!pilot && selected?.cohort_id) {
+        if (selected?.cohort_id) {
           selected = null;
           reviewed = false;
         }
@@ -1149,12 +1107,8 @@ function gsSession(panel, ctx, alive) {
       ev.preventDefault();
       run();
     };
-    if (ctx.pilot)
-      company.onchange = () => {
-        prepare();
-        run();
-      };
-    if (!pilot && choices.length > 1)
+
+    if (choices.length > 1)
       subjectChoice.onchange = () => {
         subjectName = subjectChoice.value;
         prepare();
@@ -1163,7 +1117,7 @@ function gsSession(panel, ctx, alive) {
   }
   async function run() {
     stop();
-    if (!pilot && !subjectName) {
+    if (!subjectName) {
       gsLive(
         msg,
         'Choose the report subject to preview its source-linked evidence. No mixed-company pool was calculated.',
@@ -1187,17 +1141,14 @@ function gsSession(panel, ctx, alive) {
       return;
     }
     const call = ++rev;
-    const b = pilot
-      ? { pilot: true, company_id: company.value, settings: s }
-      : {
-          pilot: false,
-          topic: scope,
-          subject: subjectName.slice(0, 200),
-          settings: s,
-          records: projection.records,
-          report_context: { ...projection.report_context, subject: subjectName.slice(0, 200) },
-          ...(selected ? { mapping_selection: selected } : {}),
-        };
+    const b = {
+      topic: scope,
+      subject: subjectName.slice(0, 200),
+      settings: s,
+      records: projection.records,
+      report_context: { ...projection.report_context, subject: subjectName.slice(0, 200) },
+      ...(selected ? { mapping_selection: selected } : {}),
+    };
     controller = new AbortController();
     const signal = controller.signal;
     setPrint('pending', { request: b, generation: call });
@@ -1220,17 +1171,6 @@ function gsSession(panel, ctx, alive) {
       msg.replaceChildren();
       snapshot = result;
       const e = editor;
-      const historical = result.scenario?.reported_cohort || result.reported_cohort || null;
-      const cohortKnown = pilot && (!!historical || gsArr(result.scenario?.buyer_count_sources).length > 0);
-      e.alignWrap.hidden = !cohortKnown;
-      e.align.disabled = !!e.buyers.value.trim();
-      e.alignNote.textContent = cohortKnown
-        ? 'Historical reference: ' +
-          (historical?.value != null ? historical.value + ' unnamed labs. ' : '') +
-          (historical?.qualification ||
-            gsInfo(result.scenario?.buyer_count_basis) ||
-            'A dated cohort is not automatically the denominator for a different-period revenue scale.')
-        : '';
       slotCount = Number(result.scenario?.buyer_count) || 0;
       if (e.buyers.value === '')
         e.buyers.placeholder = slotCount ? 'Reported reference: ' + slotCount : 'No asserted client count';
@@ -1242,43 +1182,43 @@ function gsSession(panel, ctx, alive) {
       }
       if ([...e.comp.options].some((o) => o.value === compVal)) e.comp.value = compVal;
       let mustReview = false;
-      if (!pilot) {
-        const review = gsReviewEvidence(
-          result.mapping,
-          result,
-          projection,
-          selected,
-          (pick) => {
-            selected = pick;
-            reviewed = true;
-            editor.budget.value = '';
-            if (pick.cohort_id) editor.buyers.value = '';
-            invalidate();
-            run();
-          },
-          () => {
-            selected = null;
-            reviewed = true;
-            invalidate();
-            run();
-          },
-          () => {
-            stop();
-            rev++;
-            reviewed = false;
-            edits = true;
-            current = null;
-            request = null;
-            summary.replaceChildren();
-            charts.replaceChildren();
-            exportBox.replaceChildren();
-            setPrint('dirty', { reason: 'Candidate selection changed and is not applied.' });
-            gsLive(msg, 'Candidate selection changed. Apply the reviewed choice before printing or exporting.');
-          },
-        );
-        mappingBox.replaceChildren(review);
-        mustReview = !!review.querySelector('.gs-review-actions') && !reviewed;
-      }
+
+      const review = gsReviewEvidence(
+        result.mapping,
+        result,
+        projection,
+        selected,
+        (pick) => {
+          selected = pick;
+          reviewed = true;
+          editor.budget.value = '';
+          if (pick.cohort_id) editor.buyers.value = '';
+          invalidate();
+          run();
+        },
+        () => {
+          selected = null;
+          reviewed = true;
+          invalidate();
+          run();
+        },
+        () => {
+          stop();
+          rev++;
+          reviewed = false;
+          edits = true;
+          current = null;
+          request = null;
+          summary.replaceChildren();
+          charts.replaceChildren();
+          exportBox.replaceChildren();
+          setPrint('dirty', { reason: 'Candidate selection changed and is not applied.' });
+          gsLive(msg, 'Candidate selection changed. Apply the reviewed choice before printing or exporting.');
+        },
+      );
+      mappingBox.replaceChildren(review);
+      mustReview = !!review.querySelector('.gs-review-actions') && !reviewed;
+
       renderGSResult(
         result,
         b,
@@ -1431,7 +1371,7 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
     E('p', gsStr(strict.reason, 'No scoped, dated buyer-side commitment is established.'), 'gs-note'),
   );
   v.append(
-    E('h3', request.pilot ? 'Illustrative lab allocation' : 'Illustrative group allocation'),
+    E('h3', 'Illustrative group allocation'),
     E('strong', gsFmt(sc.lab_pool, unit), 'gs-stat'),
     E(
       'p',
@@ -1545,33 +1485,6 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
   rank.append(rankInfo);
   if (rankBasis) rank.append(E('p', gsInfo(rankBasis), 'gs-note'));
   if (sc.buyer_count_sources?.length) rank.append(recordsBlock(sc.buyer_count_sources, 'Inspect cohort source'));
-  if (!n && request.pilot && (sc.reported_cohort || result.reported_cohort || sc.buyer_count_sources?.length)) {
-    const historical = sc.reported_cohort || result.reported_cohort;
-    if (historical) {
-      rank.append(
-        E(
-          'p',
-          'Historical report: ' +
-            gsStr(historical.value) +
-            ' unnamed labs · ' +
-            gsStr(historical.reported_at, 'source period not established') +
-            '. ' +
-            gsInfo(historical.qualification),
-          'gs-note',
-        ),
-        recordsBlock(historical.source_ids, 'Inspect historical cohort source'),
-      );
-    }
-    rank.append(
-      gsBtn('Review historical cohort assumption', () => {
-        const box = rank.closest('.gs-panel');
-        const f = box?.querySelector('.gs-form details'),
-          cb = box?.querySelector('.gs-cohort-review input');
-        if (f) f.open = true;
-        if (cb) cb.focus();
-      }),
-    );
-  }
   if (!n)
     rank.append(
       E(
@@ -1723,19 +1636,8 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
     'Illustrative sector ranges',
     'Alternative only. Sector presence does not establish a revenue mix. This comparison gives equal weight to the eligible categories plus an unattributed bucket, and varies the share of the company pool between 25% and 75%. It does not alter the factual assessment or applied allocation.',
   );
-  const secEvidence = gsArr(result.sectors),
-    pl = Object.keys(GS_SECTORS).filter((x) => x !== 'unattributed');
-  const eligible = request.pilot
-    ? [
-        ...new Set(
-          secEvidence
-            .filter((e) => ['offering', 'public_benchmark', 'documented'].includes(e.status))
-            .map((e) => (e.id === 'engineering_cad_cam' ? 'engineering' : e.id))
-            .filter((k) => pl.includes(k)),
-        ),
-      ]
-    : pl;
-  const keys = [...eligible, 'unattributed'],
+  const pl = Object.keys(GS_SECTORS).filter((x) => x !== 'unattributed');
+  const keys = [...pl, 'unattributed'],
     sliceBps = Math.floor(10000 / keys.length),
     left = 10000 - sliceBps * keys.length,
     template = Object.fromEntries(keys.map((k, i) => [k, (sliceBps + (i < left ? 1 : 0)) / 100]));
@@ -1774,9 +1676,7 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
     tt,
     E(
       'p',
-      request.pilot
-        ? 'Only documented offerings or public benchmarks are included; recruiting, input sourcing and undemonstrated categories receive no assumed share here. Nothing in the source establishes these weights.'
-        : 'These are planning categories, not observed sectors. Rename or redistribute them for your topic.',
+      'These are planning categories, not observed sectors. Rename or redistribute them for your topic.',
       'gs-note',
     ),
   );
@@ -1852,7 +1752,7 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
     }
     charts.append(high);
   }
-  if (!request.pilot && (result.generic_field || result.unit_model)) {
+  if (result.generic_field || result.unit_model) {
     const custom = gsSection(
       'Custom model outputs',
       'These readouts keep their own units. They do not become buyer contract evidence.',

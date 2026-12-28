@@ -5,61 +5,10 @@ function presentationLink(id) {
   a.href = '/api/runs/' + id + '/presentation.pptx';
   return a;
 }
-function strategyCard(d) {
-  const card = group(d.title, d.summary);
-  card.append(E('span', d.status, 'badge ' + d.status));
-  if (d.kind === 'strategy') card.append(reportTimeline(d));
-  for (const s of d.sections || []) {
-    const block = E('details', null, 'ws-details');
-    block.append(E('summary', s.title));
-    for (const r of s.rows || []) {
-      const row = append(E('article', null, 'entry'), E('h3', r.label), E('p', r.detail), hint(r.state));
-      for (const [key, val] of Object.entries(r)) {
-        if (!['label', 'detail', 'state', 'source_ids'].includes(key) && val != null && val !== '') {
-          if (key.endsWith('_url')) row.append(safeLink(val, key.replaceAll('_', ' ')));
-          else row.append(hint(key.replaceAll('_', ' ') + ': ' + asText(val)));
-        }
-      }
-      for (const id of r.source_ids || []) {
-        const src = d.sources.find((x) => x.id === id);
-        if (src) row.append(safeLink(src.url, id + ' · ' + src.title));
-      }
-      block.append(row);
-    }
-    card.append(block);
-  }
-  for (const g of d.gaps || []) card.append(hint(g));
-  return card;
-}
+
+// Not linked from the interface. Everything it needs works, so it stays until someone decides where it goes.
 async function strategyPage() {
-  const host = E('div'),
-    pilot = await api('/api/strategy/pilot'),
-    head = group(
-      'Combine evidence into a strategy',
-      'Two independent pipelines. A collects real assets. B compares competitors. The combined output is a proposed strategy, not an invented performance report.',
-    );
-  const save = button(
-    'Save Mirra pilot reports',
-    async () => {
-      save.disabled = true;
-      try {
-        const r = await api('/api/strategy/save-pilot', {});
-        const msg = notice('Both reports saved without changing the originals.');
-        msg.append(
-          button('View unified strategy', () => openJob(r.strategy)),
-          button('View five lead magnets', () => openJob(r.magnets)),
-        );
-        head.append(msg);
-      } catch (e) {
-        callError(head, e);
-      } finally {
-        save.disabled = false;
-      }
-    },
-    'primary',
-  );
-  head.append(save);
-  host.append(head, strategyCard(pilot.magnets), strategyCard(pilot.strategy));
+  const host = E('div');
   const select = group(
     'Combine your own reports',
     'Choose saved results for the same company. Existing reports remain unchanged; no model call.',
@@ -203,7 +152,6 @@ async function retrievalPage() {
   urls.rows = 4;
   urls.placeholder = 'https://example.com/about';
   for (const d of cfg.discovery || []) {
-    if (d.id === 'brave') continue;
     const o = E('option', d.name);
     o.value = d.id;
     o.disabled = !d.available;
@@ -280,14 +228,12 @@ async function changeReportPanel() {
       timelineCard(
         'Change chronology',
         'Verified observation times, not inferred changes in company facts.',
-        [...d.reports]
-          .reverse()
-          .map((x) => ({
-            date: x.to_at?.slice(0, 10) || 'Date unrecorded',
-            title: x.label || x.url,
-            detail: x.summary,
-            links: [{ url: x.url, label: 'Source' }],
-          })),
+        [...d.reports].reverse().map((x) => ({
+          date: x.to_at?.slice(0, 10) || 'Date unrecorded',
+          title: x.label || x.url,
+          detail: x.summary,
+          links: [{ url: x.url, label: 'Source' }],
+        })),
       ),
     );
   if (d.reports.length && changeOffset === 0) {
@@ -356,99 +302,6 @@ async function changeReportPanel() {
     root.append(pager);
   } else changeOffset = 0;
   return root;
-}
-async function benchmarkPage() {
-  const host = E('div'),
-    d = await api('/api/benchmarks'),
-    intro = group(
-      'Research quality benchmarks',
-      'Ten distinct company cases; observed measurements and unknowns stay separate. No fabricated costs or timings.',
-    );
-  const summary = d.summary || {},
-    num = (v) => (v === null || v === undefined ? 'Not measured' : String(v)),
-    pct = (v) => (v === null || v === undefined ? 'Not measured' : (100 * v).toFixed(1) + '%');
-  const metrics = E('div', null, 'ws-metrics');
-  for (const [k, t] of [
-    ['companies', 'Companies'],
-    ['checks', 'Gold checks'],
-    ['matched', 'Matched'],
-    ['abstained', 'Abstained'],
-    ['needs_review', 'Needs review'],
-  ])
-    metrics.append(append(E('div', null, 'ws-metric'), E('strong', num(summary[k])), E('span', t)));
-  intro.append(
-    metrics,
-    hint(
-      'Accuracy of answered checks: ' +
-        pct(summary.accuracy_of_answered) +
-        ' · citation coverage: ' +
-        pct(summary.evidence_coverage) +
-        ' · checked fact coverage: ' +
-        pct(summary.checked_fact_coverage),
-    ),
-    hint(
-      'Measured timing cases: ' + num(summary.wall_time_cases) + ' · measured cost cases: ' + num(summary.cost_cases),
-    ),
-  );
-  const rows = d.cases || [],
-    max = Math.max(1, ...rows.map((r) => r.checks || 0)),
-    chart = group(
-      'Checked facts by company',
-      'Extruded bars show counts, not estimates of market performance. Larger totals reflect more evaluated facts.',
-    );
-  for (const r of rows) {
-    const g = svg(275, 29, r.company + ': ' + num(r.matched) + ' matched of ' + num(r.checks) + ' checks');
-    g.append(rect(0, 7, 194, 14, '#e5e9e4', 3));
-    if (r.checks) isoBar(g, 0, 7, (194 * r.checks) / max, 14, ['#bbd4c2', '#d9e8dd', '#8cae96']);
-    if (r.matched) isoBar(g, 0, 7, (194 * r.matched) / max, 14, ['#44765c', '#6d9c7d', '#315e45']);
-    g.append(txt(270, 19, num(r.matched) + ' / ' + num(r.checks), '#35413a', 12, 'end'));
-    chart.append(append(E('div', null, 'sample-count-row'), E('strong', r.company), g));
-  }
-  host.append(intro, chart);
-  const inspect = group(
-    'Case receipts',
-    'Accuracy is evaluated against the cited gold checks. An abstention is not a factual error, but reduces coverage.',
-  );
-  for (const r of rows) {
-    const block = E('details', null, 'ws-details');
-    block.append(
-      E('summary', r.company + ' · ' + r.kind),
-      E('p', 'Accuracy of answered: ' + pct(r.accuracy_of_answered) + ' · coverage: ' + pct(r.checked_fact_coverage)),
-      hint(
-        'Distinct source URLs: ' +
-          num(r.distinct_source_urls) +
-          ' · research wall seconds: ' +
-          num(r.research_wall_seconds) +
-          ' · agent minutes: ' +
-          num(r.reported_agent_minutes) +
-          ' · fetch seconds: ' +
-          num(r.fetch_seconds) +
-          ' · metered USD: ' +
-          num(r.metered_cost_usd),
-      ),
-    );
-    for (const c of r.details || []) {
-      const line = E('article', null, 'entry');
-      for (const [key, v] of Object.entries(c)) {
-        if (v === null) continue;
-        if (typeof v === 'string' && /^https:\/\//.test(v)) line.append(safeLink(v, key.replaceAll('_', ' ')));
-        else if (Array.isArray(v) && v.every((q) => typeof q === 'string' && /^https:\/\//.test(q))) {
-          for (const u of v) line.append(safeLink(u, 'Source'));
-        } else line.append(E('p', key.replaceAll('_', ' ') + ': ' + asText(v)));
-      }
-      block.append(line);
-    }
-    inspect.append(block);
-  }
-  host.append(inspect);
-  const limits = group('What this does not establish');
-  for (const note of d.limitations || []) limits.append(E('p', typeof note === 'string' ? note : asText(note)));
-  if ((d.comparisons || []).length) {
-    limits.append(E('h3', 'Comparisons'));
-    for (const c of d.comparisons) limits.append(E('p', asText(c)));
-  }
-  host.append(limits);
-  return host;
 }
 
 async function refreshChangeHome() {

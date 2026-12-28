@@ -59,8 +59,8 @@ final class ReadyReader {
     }
 }
 
-private enum StoredKey: String { case grok, brave, tavily
-    var label:String {self == .grok ? "Grok" : self == .brave ? "Brave Search" : "Tavily"}
+private enum StoredKey: String { case grok, tavily
+    var label:String {self == .grok ? "Grok" : "Tavily"}
 }
 private enum SettingsStore {
     static let defaultKey = "researchDefaultProvider"
@@ -244,27 +244,17 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var prefsChoice:NSPopUpButton?
     var prefsTavilyKey:NSSecureTextField?
     var prefsTavilyStatus:NSTextField?
-    var prefsBraveKey:NSSecureTextField?
-    var prefsBraveStatus:NSTextField?
     var prefsKey:NSSecureTextField?
     var prefsKeyStatus:NSTextField?
     var prefsStatus:NSTextField?
     var prefsGuide:NSTextField?
     var currentDefault="deepdive"
     var currentKeyAvailable=false
-    var currentBraveAvailable=false
     var currentTavilyAvailable=false
     var detectedPython:String?
     var backendPaths:[String]=[]
-    let guideLinks=["https://www.python.org/downloads/macos/","https://opencode.ai/docs/","https://opencode.ai/docs/","https://platform.grok.com/","https://brave.com/search/api/","https://app.tavily.com/"]
+    let guideLinks=["https://www.python.org/downloads/macos/","https://opencode.ai/docs/","https://opencode.ai/docs/","https://platform.grok.com/","https://app.tavily.com/"]
     var directKeyOverride:Bool {
-        #if FIELDWORK_SMOKE
-        return false
-        #else
-        return false
-        #endif
-    }
-    var braveKeyOverride:Bool {
         #if FIELDWORK_SMOKE
         return false
         #else
@@ -391,7 +381,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         if let tavily=SettingsStore.readForLaunch(.tavily),!tavily.isEmpty {env["TAVILY_API_KEY"]=tavily}
         if let grok=SettingsStore.readForLaunch(.grok),!grok.isEmpty {env["XAI_API_KEY"]=grok}
         #endif
-        currentKeyAvailable=env["XAI_API_KEY"] != nil;currentBraveAvailable=env["BRAVE_SEARCH_API_KEY"] != nil;currentTavilyAvailable=env["TAVILY_API_KEY"] != nil
+        currentKeyAvailable=env["XAI_API_KEY"] != nil;currentTavilyAvailable=env["TAVILY_API_KEY"] != nil
         env["DEEPDIVE_DATA_DIR"]=home+"/Library/Application Support/DeepDive"
         #if FIELDWORK_SMOKE
         guard let smokeDir=ProcessInfo.processInfo.environment["FIELDWORK_SMOKE_DIR"] else { show("Missing smoke test folder."); return }
@@ -441,7 +431,6 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             }
         }
         prefsKeyStatus?.stringValue=summary(.grok)+(directKeyOverride ? " The explicit launch environment takes precedence.":"")
-        prefsBraveStatus?.stringValue=summary(.brave)+(braveKeyOverride ? " The explicit launch environment takes precedence.":"")
         prefsTavilyStatus?.stringValue=summary(.tavily)+(tavilyKeyOverride ? " The explicit launch environment takes precedence.":"")
     }
     func dependencyReport()->String {
@@ -452,7 +441,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     func windowWillClose(_ notification:Notification) {
         if let closed=notification.object as? NSWindow, closed === prefsWindow {
             prefsTavilyKey?.stringValue="";prefsTavilyKey=nil;prefsTavilyStatus=nil;
-            prefsBraveKey?.stringValue="";prefsBraveKey=nil;prefsBraveStatus=nil;prefsKey?.stringValue="";prefsKey=nil;prefsChoice=nil;prefsKeyStatus=nil;prefsStatus=nil;prefsGuide=nil;prefsWindow=nil
+            prefsKey?.stringValue="";prefsKey=nil;prefsChoice=nil;prefsKeyStatus=nil;prefsStatus=nil;prefsGuide=nil;prefsWindow=nil
         }
     }
     @objc func openSettings() {
@@ -495,7 +484,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let tavilyStatus=settingsCaption("");prefsTavilyStatus=tavilyStatus;add(tavilyStatus,full:true);refreshSecretStatus()
         let saveTavily=NSButton(title:"Save Tavily key",target:self,action:#selector(saveTavilyKey));saveTavily.bezelStyle = .rounded
         let removeTavily=NSButton(title:"Remove Tavily key…",target:self,action:#selector(removeTavilyKey));removeTavily.bezelStyle = .rounded
-        add(row([saveTavily,removeTavily,guideButton("Tavily dashboard ↗",5)]))
+        add(row([saveTavily,removeTavily,guideButton("Tavily dashboard ↗",4)]))
         add(settingsCaption(currentTavilyAvailable ? "Tavily key passed to the engine at launch; validity untested.":"No Tavily key passed to this running engine. Save the key, then quit and reopen when current jobs finish."),full:true)
         spacer()
         let note=settingsCaption("Keys are stored in this Mac’s DeepDive Keychain only. Quit and reopen after saving both keys. No requests are sent by saving.");prefsStatus=note;add(note,full:true)
@@ -522,13 +511,6 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         }
         refreshSecretStatus();prefsStatus?.stringValue="Keys saved on this Mac. Quit and reopen DeepDive to apply them. No request was sent."
     }
-    @objc func saveBraveKey() {
-        guard let f=prefsBraveKey else{return}
-        let raw=f.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !raw.isEmpty,raw.utf8.count<=4096,raw.rangeOfCharacter(from:.whitespacesAndNewlines.union(.controlCharacters))==nil else{prefsBraveStatus?.stringValue="Enter one new Brave Search key without spaces. Your saved key is unchanged.";return}
-        guard SettingsStore.store(raw,.brave)==errSecSuccess else{prefsBraveStatus?.stringValue="The key was not saved. Unlock the login keychain and try again.";return}
-        f.stringValue="";refreshSecretStatus();prefsBraveStatus?.stringValue="Brave key saved on this Mac. Quit and reopen after current jobs finish. No search was sent."+(braveKeyOverride ? " An explicit launch environment still takes precedence.":"")
-    }
     @objc func saveTavilyKey() {
         guard let f=prefsTavilyKey else{return}
         let raw=f.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -538,18 +520,17 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     }
     @objc func removeTavilyKey(){promptRemove(.tavily)}
     @objc func removeKey(){promptRemove(.grok)}
-    @objc func removeBraveKey(){promptRemove(.brave)}
     private func promptRemove(_ kind:StoredKey) {
         guard let w=prefsWindow else{return}
         let a=NSAlert();a.messageText="Remove DeepDive’s "+kind.label+" key?";a.informativeText="This removes only this provider’s DeepDive Keychain entry. Quit after current jobs finish to stop using it. The key is not revoked at the provider."
         a.addButton(withTitle:"Cancel");let remove=a.addButton(withTitle:"Remove key");remove.hasDestructiveAction=true
         a.beginSheetModal(for:w){[weak self] choice in
             guard let self,choice == .alertSecondButtonReturn else{return}
-            let status=kind == .grok ? self.prefsStatus : kind == .brave ? self.prefsBraveStatus : self.prefsTavilyStatus
+            let status=kind == .grok ? self.prefsStatus : self.prefsTavilyStatus
             guard SettingsStore.remove(kind)==errSecSuccess else {status?.stringValue="Keychain could not remove this key. Unlock the login keychain and try again.";return}
-            (kind == .grok ? self.prefsKey : kind == .brave ? self.prefsBraveKey : self.prefsTavilyKey)?.stringValue=""
+            (kind == .grok ? self.prefsKey : self.prefsTavilyKey)?.stringValue=""
             self.refreshSecretStatus()
-            let override=kind == .grok ? self.directKeyOverride : kind == .brave ? self.braveKeyOverride : self.tavilyKeyOverride
+            let override=kind == .grok ? self.directKeyOverride : self.tavilyKeyOverride
             status?.stringValue=override ? "Saved key removed. Relaunch without the environment override to stop using it.":"Saved key removed. Quit and reopen after current jobs finish."
         }
     }

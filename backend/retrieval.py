@@ -1,14 +1,10 @@
-"""Explicit public leads -> user-selected pages -> exact, one-shot evidence preview.
+"""Explicit public leads, then the pages a person selects from them.
 
-Directory/search results are leads, never evidence. Fetch only the page URLs a
-person selects; don't crawl. The optional Brave index is separate from DeepSeek
-and may charge per query. Only a later, explicitly approved synthesis can use
-DeepSeek. Expiring local receipts hold bounded quotations, not downloaded pages.
+Directory and search results are leads, never evidence. Only the page URLs a person selects
+are fetched; nothing is crawled. A page is kept as one bounded quotation, not as a copy.
 """
 
 import contextlib
-import hashlib
-import hmac
 import http.client
 import json
 import os
@@ -21,21 +17,17 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlencode, urlsplit
-import uuid
 
 import monitoring
-import providers
 from snapshots import SnapshotError
 
-MAX_URLS, MAX_RESULTS, TTL, MAX_RECEIPTS = 4, 5, 15 * 60, 64
+MAX_URLS, MAX_RESULTS = 4, 5
 SEARCH_ENDPOINTS = {
     "github": ("api.github.com", "/search/repositories"),
-    "brave": ("api.search.brave.com", "/res/v1/web/search"),
     "tavily": ("api.tavily.com", "/search"),
 }
-SEARCH_LIMITS = {"github": (5, 30), "brave": (2, 10), "tavily": (2, 10)}
+SEARCH_LIMITS = {"github": (5, 30), "tavily": (2, 10)}
 SEARCH_BYTES = 256 * 1024
-KEY_NAME = "BRAVE_SEARCH_API_KEY"
 TAVILY_KEY_NAME = "TAVILY_API_KEY"
 PROCESS_SLOTS = threading.BoundedSemaphore(2)
 
@@ -59,16 +51,6 @@ def discovery_options():
             "max_results": MAX_RESULTS,
             "limit_per_day": 30,
             "documentation": "https://docs.github.com/en/rest/search/search#search-repositories",
-        },
-        {
-            "id": "brave",
-            "name": "Brave Web Search",
-            "scope": "general web; separate search subscription",
-            "available": _valid_search_key(os.environ.get(KEY_NAME)),
-            "paid": True,
-            "max_results": MAX_RESULTS,
-            "limit_per_day": 10,
-            "documentation": "https://api-dashboard.search.brave.com/documentation/services/web-search",
         },
         {
             "id": "tavily",
@@ -146,14 +128,8 @@ def _api(provider, query, *, normalize=None):
                 "include_usage": True,
             }
         ).encode("utf-8")
-    elif provider == "github":
-        params = {"q": query, "per_page": str(MAX_RESULTS)}
     else:
-        token = os.environ.get(KEY_NAME)
-        if not _valid_search_key(token):
-            raise RetrievalError("Brave Search key is missing or invalid. No search or synthesis was run.")
-        extra["X-Subscription-Token"] = token
-        params = {"q": query, "count": str(MAX_RESULTS), "text_decorations": "false", "safesearch": "moderate"}
+        params = {"q": query, "per_page": str(MAX_RESULTS)}
     suffix = path + ("?" + urlencode(params) if params else "")
     deadline = time.monotonic() + 12
     try:
@@ -227,15 +203,7 @@ def _api(provider, query, *, normalize=None):
         raise RetrievalError("Public index could not be reached safely. No fallback ran.") from None
     if not isinstance(doc, dict):
         raise RetrievalError("Unexpected index response.")
-    rows = (
-        doc.get("results")
-        if provider == "tavily"
-        else doc.get("items")
-        if provider == "github"
-        else (doc.get("web") or {}).get("results", [])
-        if isinstance(doc.get("web", {}), dict)
-        else None
-    )
+    rows = doc.get("results" if provider == "tavily" else "items")
     if not isinstance(rows, list):
         raise RetrievalError("Unexpected index result list.")
     out = []
@@ -315,19 +283,18 @@ def claim_lead_score(section, title, url):
 
 def rank_claim_leads(hits, section, official_url=None):
     """Deterministic relevance only. Never promote a search hit to evidence."""
-    from director import SECTIONS, _SEARCH_INTENT
+    from director import SECTIONS
 
     if not isinstance(section, str) or section not in SECTIONS:
         raise RetrievalError("Choose a valid research claim.")
     official = None
     if official_url:
         official = urlsplit(_strict_url(official_url)).hostname.removeprefix("www.")
-    terms = set(re.findall(r"[a-z0-9]+", _SEARCH_INTENT[section][0].casefold()))
     ranked = []
     for i, hit in enumerate(hits):
         host = urlsplit(hit["url"]).hostname.removeprefix("www.")
         same = bool(official and (host == official or host.endswith("." + official)))
-        words = set(re.findall(r"[a-z0-9]+", (hit["title"] + " " + urlsplit(hit["url"]).path).casefold()))
+        set(re.findall(r"[a-z0-9]+", (hit["title"] + " " + urlsplit(hit["url"]).path).casefold()))
         signal = claim_lead_score(section, hit.get("title", ""), hit["url"])
         matches = signal["matched"]
         reasons = []
@@ -565,9 +532,7 @@ class RetrievalStore:
         root.mkdir(parents=True, exist_ok=True)
         self.path = root / "retrieval.sqlite3"
         with contextlib.closing(self._db()) as db, db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, expiry INTEGER NOT NULL, payload TEXT NOT NULL, sel TEXT, digest TEXT, consumed INTEGER NOT NULL DEFAULT 0)"
-            )
+            db.execute("DROP TABLE IF EXISTS receipts")  # quotations held for the old DeepSeek preview
             db.execute("CREATE TABLE IF NOT EXISTS lookup_budget (provider TEXT NOT NULL, at INTEGER NOT NULL)")
             self._prune(db)
         self.path.chmod(0o600)
@@ -579,9 +544,7 @@ class RetrievalStore:
 
     @staticmethod
     def _prune(db):
-        t = int(time.time())
-        db.execute("DELETE FROM receipts WHERE expiry<=?", (t,))
-        db.execute("DELETE FROM lookup_budget WHERE at<=?", (t - 86400,))
+        db.execute("DELETE FROM lookup_budget WHERE at<=?", (int(time.time()) - 86400,))
 
     def _reserve(self, kind, limits):
         t = int(time.time())
@@ -604,8 +567,6 @@ class RetrievalStore:
         q = _query(query)
         if section is not None:
             rank_claim_leads([], section, official_url)  # validate prior to I/O
-        if provider == "brave" and not _valid_search_key(os.environ.get(KEY_NAME)):
-            raise RetrievalError("No valid Brave Search key supplied. No request was sent.")
         if provider == "tavily" and not _valid_search_key(os.environ.get(TAVILY_KEY_NAME)):
             raise RetrievalError("No valid Tavily key supplied. No request was sent.")
         if not PROCESS_SLOTS.acquire(blocking=False):
@@ -667,106 +628,6 @@ class RetrievalStore:
                     on_capture(source, page)  # Trusted application callback, never web input.
                 seen.update([source["url"], source["normalized_text_sha256"]])
                 sources.append(source)
-            exp = int(time.time()) + TTL
-            rid = uuid.uuid4().hex
-            payload = {"id": rid, "query": q, "sources": sources, "failures": failures, "expires_at": _utc(exp)}
-            with contextlib.closing(self._db()) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                self._prune(db)
-                if db.execute("SELECT count(*) FROM receipts").fetchone()[0] >= MAX_RECEIPTS:
-                    raise RetrievalError("Too many active previews; try after one expires.")
-                db.execute(
-                    "INSERT INTO receipts(id,expiry,payload) VALUES (?,?,?)",
-                    (rid, exp, json.dumps(payload, ensure_ascii=False)),
-                )
-            return payload
+            return {"query": q, "sources": sources, "failures": failures}
         finally:
             PROCESS_SLOTS.release()
-
-    def _load(self, db, rid, ids):
-        if not isinstance(rid, str) or not re.fullmatch("[a-f0-9]{32}", rid):
-            raise RetrievalError("Unknown preview.")
-        if (
-            not isinstance(ids, list)
-            or not 1 <= len(ids) <= MAX_URLS
-            or any(not isinstance(s, str) for s in ids)
-            or len(set(ids)) != len(ids)
-        ):
-            raise RetrievalError("Select one or more distinct retrieved sources.")
-        row = db.execute("SELECT * FROM receipts WHERE id=?", (rid,)).fetchone()
-        if not row or row["expiry"] <= time.time():
-            raise RetrievalError("This evidence preview expired. Fetch again.")
-        if row["consumed"]:
-            raise RetrievalError("This evidence approval was already used.")
-        receipt = json.loads(row["payload"])
-        question = receipt.get("query", "")
-        indexed = {s["id"]: s for s in receipt["sources"]}
-        if any(i not in indexed for i in ids):
-            raise RetrievalError("Selection contains an unknown or failed source.")
-        selected = [indexed[i] for i in ids]
-        text = "\n\n".join(
-            f"[{s['id']}] {s['title']}\nURL: {s['url']}\nRetrieved: {s['retrieved_at']}\nExcerpt: {s['excerpt']}"
-            for s in selected
-        )
-        if question:
-            text = (
-                "Research question (from the user): "
-                + question
-                + "\nAnswer only from the public excerpts below; identify missing evidence.\n\n"
-                + text
-            )
-        if len(text.encode()) > providers.MAX_INPUT:
-            raise RetrievalError("Evidence exceeds the provider byte limit; choose fewer sources.")
-        digest = hashlib.sha256(text.encode()).hexdigest()
-        return row, {
-            "id": rid,
-            "query": question,
-            "source_ids": ids,
-            "sources": selected,
-            "text": text,
-            "sha256": digest,
-            "bytes": len(text.encode()),
-            "expires_at": _utc(row["expiry"]),
-            "consumed": False,
-            "destination": "https://api.deepseek.com/chat/completions",
-            "model": providers.DEFAULT_MODEL,
-            "fixed_instructions": providers.SYSTEM,
-            "max_output_tokens": providers.MAX_TOKENS,
-        }
-
-    @staticmethod
-    def _scope(preview):
-        # Reject a pending approval if the destination/model/instructions changed during an app update.
-        return json.dumps(
-            [preview[k] for k in ("source_ids", "destination", "model", "fixed_instructions", "max_output_tokens")],
-            separators=(",", ":"),
-            ensure_ascii=False,
-        )
-
-    def preview(self, rid, source_ids):
-        with contextlib.closing(self._db()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            self._prune(db)
-            _, p = self._load(db, rid, source_ids)
-            db.execute("UPDATE receipts SET sel=?,digest=? WHERE id=?", (self._scope(p), p["sha256"], rid))
-            return p
-
-    def consume_with_receipt(self, rid, source_ids, sha256, *, consent=False):
-        if consent is not True:
-            raise RetrievalError("Approve this exact evidence preview before synthesis.")
-        if not isinstance(sha256, str) or not re.fullmatch("[a-f0-9]{64}", sha256):
-            raise RetrievalError("Missing valid preview fingerprint.")
-        with contextlib.closing(self._db()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row, p = self._load(db, rid, source_ids)
-            if (
-                row["sel"] != self._scope(p)
-                or not hmac.compare_digest(row["digest"] or "", sha256)
-                or not hmac.compare_digest(p["sha256"], sha256)
-            ):
-                raise RetrievalError("The selection or evidence changed. Review the exact preview again.")
-            db.execute("UPDATE receipts SET consumed=1 WHERE id=?", (rid,))
-            return {**p, "consumed": True}
-
-    def consume(self, rid, source_ids, sha256, *, consent=False):
-        return self.consume_with_receipt(rid, source_ids, sha256, consent=consent)["text"]

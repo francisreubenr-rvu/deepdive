@@ -1,5 +1,4 @@
-import sys, tempfile, pathlib, unittest, os, json, subprocess, time, urllib.request, urllib.error
-from unittest.mock import patch
+import sys, tempfile, pathlib, unittest, json, subprocess, time, urllib.request, urllib.error
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE / 'backend'))

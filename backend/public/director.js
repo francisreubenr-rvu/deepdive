@@ -124,7 +124,7 @@ function dirCreateForm(select) {
   const target = dirInput('input', {
       required: true,
       maxlength: 160,
-      placeholder: 'e.g. Mirra Health Care',
+      placeholder: 'e.g. Example Robotics',
       autocomplete: 'off',
     }),
     q = dirInput('textarea', {
@@ -257,7 +257,7 @@ function dirCreateForm(select) {
     searchOut = dirBox(),
     help = E('div'),
     [consentLine, consentSearch] = check(
-      'Send only these search terms once to the selected provider. Brave or Tavily may use my separate search allowance.',
+      'Send only these search terms once to the selected provider. Tavily may use my separate search allowance.',
     );
   let indexes = null,
     loading = false,
@@ -409,7 +409,7 @@ function dirCreateForm(select) {
   const discoverPanel = dirDetails('Find public leads (optional)', finder);
   finder.append(
     hint(
-      'GitHub searches software repositories only. General web discovery requires a Brave or Tavily key in Settings. You can always paste public URLs without a search provider.',
+      'GitHub searches software repositories only. General web discovery requires a Tavily key in Settings. You can always paste public URLs without a search provider.',
     ),
     draftQueries,
     searchDrafts,
@@ -849,7 +849,7 @@ function dirActionsFor(job, load) {
     frame.querySelectorAll('button').forEach((b) => (b.disabled = true));
     try {
       const response = await api(end + '/' + path, payload);
-      if (path === 'save' || path === 'synthesize') {
+      if (path === 'save') {
         await openJob(dirRunRef(response));
         return;
       }
@@ -1491,162 +1491,7 @@ function dirTable(headings, rows, label) {
   box.append(t);
   return box;
 }
-function dirBenchmark(d) {
-  const b = group(
-    'Director benchmark',
-    d.study ||
-      'Recorded retrieval comparison. This measures the public evidence retrieved, not the accuracy of an entire report.',
-  );
-  const phases = d.phases || {},
-    A = phases.baseline,
-    B = phases.director,
-    a = A?.summary || {},
-    z = B?.summary || {};
-  const fmt = (v, pct = false) => (v == null ? 'Not measured' : pct ? Math.round(100 * v) + '%' : String(v));
-  b.append(hint('Study status: ' + dirHuman(d.status) + '. Missing phases are not counted as zero.'));
-  const rows = [
-    ['Companies', 'companies'],
-    ['Reference checks', 'checks'],
-    ['Candidate matches', 'candidate_matches'],
-    ['Unknown / abstained', 'unknown'],
-    ['Exact source matches', 'exact_source_matches'],
-    ['Evidence coverage', 'evidence_coverage', true],
-    ['Exact source coverage', 'exact_source_coverage', true],
-    ['Reference availability', 'reference_availability', true],
-  ].map(([label, key, pct]) => [label, fmt(a[key], pct), fmt(z[key], pct)]);
-  rows.push(
-    ['HTTP requests', fmt(a.usage?.requests), fmt(z.usage?.requests)],
-    ['Paid model calls', fmt(a.usage?.paid_calls), fmt(z.usage?.paid_calls)],
-    [
-      'Elapsed time',
-      A?.wall_ms != null ? (A.wall_ms / 1000).toFixed(1) + ' s' : 'Not measured',
-      B?.wall_ms != null ? (B.wall_ms / 1000).toFixed(1) + ' s' : 'Not measured',
-    ],
-    [
-      'Provider cost',
-      a.metered_cost_usd == null ? 'Not metered' : '$' + a.metered_cost_usd,
-      z.metered_cost_usd == null ? 'Not metered' : '$' + z.metered_cost_usd,
-    ],
-  );
-  b.append(dirTable(['Measure', 'Baseline', 'Director'], rows, 'Compare benchmark phases'));
-  if (d.comparison?.interpretation) b.append(hint(d.comparison.interpretation));
-  if (dirArr(d.companies).length) b.append(hint('Cases: ' + d.companies.join(', ')));
-  for (const [label, phase] of [
-    ['Baseline', A],
-    ['Director', B],
-  ])
-    if (phase) {
-      const p = dirBox();
-      p.append(hint('Recorded ' + dirText(phase.started_utc) + ' to ' + dirText(phase.ended_utc)));
-      for (const c of dirArr(phase.cases)) {
-        const x = E('article', null, 'dir-record');
-        x.append(
-          E('strong', c.company || c.name || c.id),
-          E('p', c.question),
-          hint(
-            dirArr(c.sources).length +
-              ' sources · ' +
-              dirArr(c.checks).length +
-              ' reference checks · ' +
-              dirArr(c.failures).length +
-              ' fetch failures',
-          ),
-        );
-        p.append(x);
-      }
-      b.append(dirDetails(label + ' case receipts', p));
-    }
-  const re = d.targeted_retest;
-  if (re) {
-    const x = dirBox(),
-      be = re.before || {},
-      af = re.after || {};
-    x.append(
-      E('p', re.scope),
-      dirTable(
-        ['Measure', 'Before', 'Retest'],
-        [
-          ['Candidate matches', be.candidate_matches, af.candidate_matches],
-          ['Unknown / abstained', be.unknown, af.unknown],
-          ['Exact source matches', be.exact_source_matches, af.exact_source_matches],
-          ['Observed HTTP requests', be.usage?.requests, af.usage?.requests],
-        ],
-        'Four-case targeted retest',
-      ),
-    );
-    for (const one of dirArr(re.run?.cases))
-      x.append(hint((one.company || one.id) + ': ' + dirArr(one.sources).length + ' saved sources.'));
-    b.append(dirDetails('Four-case targeted retest', x));
-  }
-  const final = d.final_run;
-  if (final) {
-    const x = dirBox(),
-      v = final.summary || {},
-      t = (row) =>
-        Object.entries(row || {})
-          .map(([k, n]) => dirHuman(k) + ': ' + n)
-          .join(' · ') || 'Not measured';
-    x.append(
-      E('p', final.scope),
-      dirMetrics([
-        ['Candidate excerpt matches', dirNum(v.candidate_matches) + ' / ' + dirNum(v.checks)],
-        ['Exact reference URL matches', v.exact_source_matches],
-        ['Unknown / abstained', v.unknown],
-        ['HTTP requests observed', v.usage?.requests],
-      ]),
-      hint('Job outcomes: ' + t(final.job_states)),
-      hint('Investigation topics: ' + t(final.section_states)),
-      hint('Claim states: ' + t(final.claim_states)),
-      E(
-        'p',
-        'A candidate excerpt match is not independent corroboration. Check the frozen-receipt verification below for single-source attribution and corroboration counts.',
-      ),
-    );
-    const lines = dirArr(final.run?.cases).map((c) => [
-      c.company || c.id,
-      dirHuman(c.director_state?.state),
-      t(c.director_state?.section_states),
-      dirArr(c.sources).length,
-      c.usage?.requests,
-    ]);
-    if (lines.length)
-      x.append(
-        dirTable(
-          ['Company', 'Outcome', 'Topic states', 'Sources', 'HTTP'],
-          lines,
-          'Ten-company complete Director receipts',
-        ),
-      );
-    b.append(dirDetails('Final ten-company Director run', x));
-  }
-  const v = d.offline_verification;
-  if (v) {
-    const x = dirBox();
-    x.append(
-      E('p', v.interpretation),
-      dirTable(
-        ['Cohort', 'Reference matches', 'Single source', 'Corroborated', 'Contradicted'],
-        Object.entries(v.phases || {}).map(([k, o]) => [
-          dirHuman(k),
-          o.gold_candidate_matches,
-          o.single_source,
-          o.corroborated,
-          o.contradicted,
-        ]),
-        'Frozen-receipt verification by cohort',
-      ),
-      hint(
-        'Offline reanalysis · additional requests: ' +
-          dirNum(v.additional_network_requests) +
-          ' · paid calls: ' +
-          dirNum(v.paid_calls),
-      ),
-    );
-    b.append(dirDetails('What the evidence actually verifies', x));
-  }
-  if (d.limitations) b.append(E('p', Array.isArray(d.limitations) ? d.limitations.join(' ') : d.limitations));
-  return b;
-}
+
 function dirMemory(load) {
   const b = group(
     'Research memory',

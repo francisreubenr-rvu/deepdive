@@ -3,7 +3,7 @@ No server, no provider secrets, no automatic installation, no background work
 without a separately enabled policy. GUI and helper share the instance lock.
 """
 
-import argparse, fcntl, json, os, pathlib, plistlib, signal, subprocess, sys, time
+import argparse, fcntl, json, os, pathlib, plistlib, signal, subprocess, sys
 
 LABEL = 'in.francisreuben.deepdive.background'
 
@@ -15,11 +15,12 @@ def data_dir():
 def config(path):
     try:
         v = json.loads((path / 'background-policy.json').read_text())
-        if set(v) != {'enabled', 'paused', 'monitors', 'batches'} or not all(type(x) is bool for x in v.values()):
+        v.pop('batches', None)  # written by builds that still had a batch queue
+        if set(v) != {'enabled', 'paused', 'monitors'} or not all(type(x) is bool for x in v.values()):
             raise ValueError
         return v
     except (OSError, ValueError, TypeError):
-        return dict(enabled=False, paused=True, monitors=False, batches=False)
+        return dict(enabled=False, paused=True, monitors=False)
 
 
 def save(path, value):
@@ -39,7 +40,7 @@ def status(path):
     return {
         **c,
         'last_tick': receipt,
-        'activation': 'Explicit launchd helper; never installed by the application or enabled by default. Background batch also needs separate batch-level consent.',
+        'activation': 'Explicit launchd helper; never installed by the application or enabled by default.',
     }
 
 
@@ -108,7 +109,6 @@ def tick(path, *, factory=None):
                     stage='Interrupted',
                     detail='Previous worker exited; not restarted automatically.',
                 )
-            w.BATCHES.recover()
             receipt(path, 'interrupted', 'Stale work paused; inspect and resume explicitly.')
             return 'interrupted'
 
@@ -124,32 +124,10 @@ def tick(path, *, factory=None):
             signal.signal(signal.SIGTERM, terminate)
             signal.signal(signal.SIGINT, terminate)
 
-        def allowed(lane):
-            live = config(path)
-            return live['enabled'] and not live['paused'] and live[lane]
-
-        if allowed('monitors'):
+        live = config(path)
+        if live['enabled'] and not live['paused'] and live['monitors']:
             w.MONITORS.tick_due(max_checks=2)
             w.change_digest()
-        if allowed('batches'):
-            # A background tick launches at most one authorized job (and may poll it).
-            accepted = []
-
-            def start(item):
-                if not allowed('batches'):
-                    return None  # definitely not dispatched; queue may refund reservation
-                j = w.batch_start(item)
-                if j:
-                    accepted.append(j)
-                return j
-
-            w.BATCHES.tick(start, w.base.job, w.cancel_run, background=True)
-            if accepted:
-                jid = accepted[0]
-                receipt(path, 'researching', 'One explicitly opted-in batch job active; GUI workspace remains locked.')
-                while w.base.job(jid)['state'] in ('queued', 'running'):
-                    time.sleep(2)
-                w.BATCHES.tick(lambda _: None, w.base.job, w.cancel_run, background=True)
         receipt(path, 'completed', 'One bounded helper tick completed.')
         return 'completed'
     finally:
@@ -164,7 +142,6 @@ def main():
         g.add_argument('--' + flag, action='store_true')
     a.add_argument('--app', default='/Applications/DeepDive.app')
     a.add_argument('--monitors', action='store_true')
-    a.add_argument('--batches', action='store_true')
     args = a.parse_args()
     path = data_dir()
     c = config(path)
@@ -178,8 +155,8 @@ def main():
         print(tick(path))
         return
     if args.enable:
-        if not args.monitors and not args.batches:
-            raise SystemExit('Select --monitors and/or --batches explicitly. No helper installed.')
+        if not args.monitors:
+            raise SystemExit('Select --monitors explicitly. No helper installed.')
         doc = plist(args.app, home)
         path.mkdir(parents=True, exist_ok=True)
         agent.parent.mkdir(parents=True, exist_ok=True)
@@ -190,7 +167,7 @@ def main():
         else:
             with agent.open('xb') as f:
                 plistlib.dump(doc, f)
-        save(path, dict(enabled=True, paused=False, monitors=args.monitors, batches=args.batches))
+        save(path, dict(enabled=True, paused=False, monitors=True))
         try:
             p = subprocess.run(['launchctl', 'bootstrap', domain, str(agent)], capture_output=True, timeout=15)
             if p.returncode:
@@ -198,10 +175,10 @@ def main():
                 if q.returncode:
                     raise RuntimeError('launchd did not accept helper.')
         except Exception:
-            save(path, dict(enabled=False, paused=True, monitors=False, batches=False))
+            save(path, dict(enabled=False, paused=True, monitors=False))
             raise
     elif args.disable:
-        save(path, dict(enabled=False, paused=True, monitors=False, batches=False))
+        save(path, dict(enabled=False, paused=True, monitors=False))
         p = subprocess.run(['launchctl', 'bootout', domain + '/' + LABEL], capture_output=True, timeout=15)
         if (
             p.returncode

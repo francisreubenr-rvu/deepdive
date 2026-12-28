@@ -367,7 +367,6 @@ def plan_research(company, homepage, question, *, sections=None, approved_urls=N
     max_pages = integer(max_pages, 1, 20, 'Page budget')
     max_requests = integer(2 * max_pages if max_requests is None else max_requests, 2, 60, 'HTTP request budget')
     if sections is None or sections == []:
-        tokens = words(q)
         priority = _claim_topic_ids(q)
         ids = ['identity'] + (priority or ['product'])
     else:
@@ -1360,7 +1359,7 @@ class DirectorStore:
                     and usage.get('model_calls', 0) == 0,
                     'Invalid usage receipt. Reserved limit retained.',
                 )
-            except Exception as ex:
+            except Exception:
                 error = 'No trustworthy usage receipt for this attempt. Check the job before resuming.'
                 raw = None
             elapsed = round(time.monotonic() - timer, 4)

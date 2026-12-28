@@ -13,31 +13,25 @@ PATHS = [
     'director_refresh.py',
     'director_review.py',
     'director_memory.py',
-    'director_benchmark.py',
     'public/director.js',
     'intelligence.py',
     'public/intelligence.js',
     'guesstimate.py',
     'guesstimate_flow.py',
     'gs_mapping.py',
-    'budgeting.py',
     'playbooks.py',
     'background.py',
     'chart_workbook.py',
-    'calibration.py',
-    'benchmark_data/calibration-summary.json',
     'public/guesstimate.js',
     'public/guesstimate-print.js',
     'strategy.py',
     'retrieval.py',
     'snapshots.py',
-    'benchmarks.py',
     'change_reports.py',
     'fieldwork_slides.py',
     'public/roadmap.js',
     'workbench.py',
     'server.py',
-    'batches.py',
     'monitoring.py',
     'evidence.py',
     'pipelines.py',
@@ -50,23 +44,12 @@ PATHS = [
     'skill/references/research-protocol.md',
     'skill/scripts/validate_dossier.py',
 ]
-# Optional named adapters when present; packaging fails at start for missing imports rather than continuing silently.
-OPTIONAL = [
-    'providers.py',
-    'provider.py',
-    'opencode_provider.py',
-    'providers/__init__.py',
-    'providers/opencode.py',
-    'public/workbench.css',
-    'public/workbench.js',
-    'public/workbench.html',
-]
 
 
 def bundled(src):
     """The files that go into the app, as (name, path). Refuses a missing or linked input."""
     out = []
-    for name in PATHS + [p for p in OPTIONAL if (src / p).is_file()]:
+    for name in PATHS:
         p = src / name
         try:
             ok = p.resolve(strict=True) == p and p.is_file()

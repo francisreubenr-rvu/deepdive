@@ -5,7 +5,6 @@ from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 import json
-from pathlib import Path
 import re
 import unicodedata
 from urllib.parse import urlsplit
@@ -13,8 +12,6 @@ from urllib.parse import urlsplit
 from pipelines import validate_result, _url, _md
 from skill.scripts.validate_dossier import validate as validate_competitor
 
-HERE = Path(__file__).resolve().parent
-PILOT = HERE / "examples" / "mirra-lead-magnets.json"
 SECTION_NAMES = {
     "decision": "Strategy decision",
     "cohort": "Who the comparison covers",
@@ -129,12 +126,6 @@ def _connection(text, items):
 
 def _slot(week, label, detail, campaign=None, refs=()):
     return _r("Week " + str(week) + ": " + label, detail, refs, week=week, campaign=campaign or "Review")
-
-
-def load_pilot_magnets():
-    result = json.loads(PILOT.read_text(encoding="utf-8"))
-    validate_result("lead_magnets", result)
-    return result
 
 
 def combine(competitor, magnets, *, competitor_id=None, magnets_id=None, magnets_company=None, magnets_domain=None):
@@ -273,21 +264,9 @@ def combine(competitor, magnets, *, competitor_id=None, magnets_id=None, magnets
         )
     target_refs = _ref(targ, "B:")
     ideas_ref = lambda i: _ref(ideas[i], "A:") if i < len(ideas) else []
-    # Mirra’s acquisition constraints come from the specific regulator exhibit, not an inference about all targets.
-    florida = [
-        sid
-        for sid, s in source_index.items()
-        if ("floir.gov/" in s["url"] and "2026-40-mirra-health-care-llc" in s["url"])
-    ]
     legal = (
         "Obtain current product, audience, jurisdiction and compliance approval; nothing is published or offered here."
     )
-    if florida:
-        legal = (
-            "Hold any Florida conversion or contract CTA pending owner/counsel review of current orders and any required written approval. "
-            "OIR 2026-40 §12(a) addressed new Florida administrator agreements through April 23, 2027; §12(b) separately addresses delegation. "
-            "Do not infer authorization from that date or generalize the order to all jurisdictions."
-        )
     for i, (title, detail, cta, kpi) in enumerate(
         (
             (
@@ -312,7 +291,7 @@ def combine(competitor, magnets, *, competitor_id=None, magnets_id=None, magnets
             ),
         )
     ):
-        campaign("BOFU", title, detail, cta, kpi, target_refs + ideas_ref(i) + florida, legal)
+        campaign("BOFU", title, detail, cta, kpi, target_refs + ideas_ref(i), legal)
     for k in b["keywords"]:
         sections["keywords"].append(
             _r(
@@ -382,7 +361,7 @@ def combine(competitor, magnets, *, competitor_id=None, magnets_id=None, magnets
             )
     sections["gates"].extend(
         [
-            _r("Conversion review", legal, florida or target_refs),
+            _r("Conversion review", legal, target_refs),
             _r(
                 "Attribution and consent",
                 "Competitor materials are inspiration, not customer testimonials or proof of the target's results. Obtain permission for named clients, likenesses and recordings.",
@@ -512,15 +491,6 @@ def validate_strategy(r):
         "original_magnets": len(bysec["opportunities"]),
         "campaigns": len(campaigns),
     }
-
-
-def load_pilot():
-    return combine(
-        json.loads((HERE / "examples" / "mirra.json").read_text(encoding="utf-8")),
-        load_pilot_magnets(),
-        competitor_id="bundled:mirra-competitor",
-        magnets_id="bundled:mirra-lead-magnets",
-    )
 
 
 def render_markdown(r):

@@ -237,7 +237,6 @@ function intelligencePage() {
     if (typeof gsMount === 'function')
       body.append(
         gsMount({
-          pilot: intelOrigin === 'Bundled research pilot',
           topic: p.topic,
           subject: p.topic,
           autoOpen: autoEstimate,
@@ -750,10 +749,8 @@ function intelReport(pack, origin) {
           ? value
           : 'neutral'),
     );
-  const isPilot = origin === 'Bundled research pilot';
-  const title = E('h2', isPilot ? 'The RL supplier landscape' : pack.topic, 'intel-report-title');
+  const title = E('h2', pack.topic, 'intel-report-title');
   frame.append(title);
-  if (isPilot) frame.append(E('p', pack.topic, 'intel-deck'));
   const date = pack.as_of || pack.generated_at || pack.observed_at,
     period = typeof date === 'string' ? ' · ' + date.slice(0, 10) : '';
   frame.append(

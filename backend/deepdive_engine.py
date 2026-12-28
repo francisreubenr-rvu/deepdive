@@ -1,6 +1,5 @@
 """DeepDive's bounded research orchestration. No Codex, inherited provider login, or paid OpenCode lane."""
 
-import datetime as dt
 import http.client
 import json
 import os
@@ -12,7 +11,6 @@ import subprocess
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
 import factcheck
 import monitoring
 
@@ -100,7 +98,7 @@ def http_json(host, path, body=None, secret=None, timeout=45):
         if len(blob) > MAX_RESPONSE:
             raise EngineError('Provider response exceeded the size limit.')
         return json.loads(blob)
-    except (OSError, http.client.HTTPException, ValueError) as e:
+    except (OSError, http.client.HTTPException, ValueError):
         raise EngineError(host + ' connection or response failed.') from None
     finally:
         conn.close()

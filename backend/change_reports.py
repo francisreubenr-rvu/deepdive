@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 
 from evidence import canonical_url
-from fieldwork_slides import presentation_pptx, change_pptx
+from fieldwork_slides import presentation_pptx, change_pptx  # noqa: F401, workbench reaches both through here
 
 
 def install_archive(db):

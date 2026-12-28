@@ -1,6 +1,6 @@
 """Run with packaged CPython -I -B in an empty environment. It must not import host libraries."""
 
-import ctypes, hashlib, http.client, io, json, os, platform, socket, sqlite3, ssl, subprocess, sys, time, urllib.request, zipfile
+import ctypes, io, os, platform, sqlite3, ssl, subprocess, sys, zipfile
 from pathlib import Path
 
 here = Path(sys.executable).resolve()
