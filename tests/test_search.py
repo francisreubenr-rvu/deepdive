@@ -28,7 +28,7 @@ class Research:
             'market': '',
             'kind': 'competitor',
             'groq_model': 'openai/gpt-oss-120b',
-            'groq_cap': 4,
+            'groq_cap': 12,
             'free_cap': 4,
             'search_cap': 8,
             'allow_fallback': True,
@@ -62,6 +62,7 @@ class Research:
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(d, 'binary', lambda: None),
+            patch.object(d, 'WINDOW', 0.05),
             patch.object(d, 'http_chat', stream),
             patch.object(d, 'http_json', search),
             patch.object(d.monitoring, 'fetch_public_text', fetch),
@@ -171,6 +172,7 @@ class Passages(unittest.TestCase):
         seen = {}
         with patch.object(r.run, 'groq', lambda *a: '{}'):
             r.run.models = []
+            r.run.tpm = 250_000
             r.run.synth('TASK', lambda doc, packet: seen.update(packet) or doc)
         page = seen['E001']
         self.assertTrue(factcheck.locate('Paragraph 200 describes the weather in town at some length.', page))

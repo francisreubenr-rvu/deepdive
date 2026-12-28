@@ -115,7 +115,7 @@ async function verify(allow) {
   const before = sent.length;
   await button.onclick();
   assert.equal(sent.length, before, 'Nothing is sent before usage is approved');
-  box('Approve up to 4 Groq calls').checked = true;
+  box('Approve up to 12 Groq calls').checked = true;
   await button.onclick();
   return sent.at(-1);
 }

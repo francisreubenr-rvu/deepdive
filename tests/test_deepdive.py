@@ -87,8 +87,10 @@ class Policy(unittest.TestCase):
         self.assertTrue(director_discovery._url('https://www.sk-ii.com/products/sk-ii/essence'))
 
     def test_caps(self):
-        self.assertEqual(d.limits({})['groq_cap'], 4)
-        for k, v in [('groq_cap', 0), ('search_cap', 17), ('free_cap', True)]:
+        self.assertEqual(d.limits({})['groq_cap'], 12)
+        for cap in (1, 20):
+            self.assertEqual(d.limits({'groq_cap': cap})['groq_cap'], cap)
+        for k, v in [('groq_cap', 0), ('groq_cap', 21), ('search_cap', 17), ('free_cap', True)]:
             with self.assertRaises(ValueError):
                 d.limits({k: v})
 
@@ -150,7 +152,7 @@ class Server(unittest.TestCase):
         ) as r:
             return json.load(r)
 
-    def run_job(self, brief, allow=True, cap=4):
+    def run_job(self, brief, allow=True, cap=12):
         j = self.api(
             '/api/runs',
             {
@@ -188,7 +190,8 @@ class Integration(Server):
     def test_02_fallback(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE')
         self.assertEqual(j['state'], 'ready', j)
-        self.assertEqual(j['groq_calls'], 2)
+        # One plan, then the five sections that a report with no peers has.
+        self.assertEqual(j['groq_calls'], 6)
         self.assertEqual(j['routes'][-1]['provider'], 'Groq')
 
     def test_03_no_fallback(self):

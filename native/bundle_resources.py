@@ -36,6 +36,7 @@ PATHS = [
     'evidence.py',
     'credentials.py',
     'passages.py',
+    'sections.py',
     'pipelines.py',
     'public/index.html',
     'public/style.css',

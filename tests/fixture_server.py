@@ -148,6 +148,24 @@ def response(value):
     }
 
 
+def section(prompt):
+    """The part of the synthetic report that one section prompt asks for."""
+    name = prompt.split('\n', 1)[0].removeprefix('SECTION: ')
+    doc = report(prompt)
+    if name == 'scope and target':
+        return {'scope': doc['scope'], 'target': doc['target']}
+    if name == 'commercial observations':
+        return {'commercial_observations': []}
+    if name == 'peers':
+        return {'peers': doc['peers']}
+    if name == 'peer facts':
+        return {'peers': [{'name': x['name'], 'facts': x['facts']} for x in doc['peers']]}
+    if name == 'keywords and themes':
+        return {k: doc[k] for k in ('keywords', 'tofu_themes')}
+    assert name == 'video concepts', name
+    return {'signature_concepts': doc['signature_concepts']}
+
+
 def api(h, p, body=None, secret=None, timeout=45):
     calls.append((h, p))
     assert h in ('api.groq.com', 'api.tavily.com')
@@ -168,7 +186,7 @@ def api(h, p, body=None, secret=None, timeout=45):
             return response({'peers': ['Alpha Labs'], 'missing': [], 'queries': ['Alpha Labs revenue']})
         assert 'CUSTOM EMPHASIS' in t
         assert 'SOURCE PACKET' in t
-        return response(report(t))
+        return response(section(t) if t.startswith('SECTION: ') else report(t))
     assert body['search_depth'] == 'basic' and body['include_answer'] is False
     return {
         'results': [
@@ -183,6 +201,7 @@ def api(h, p, body=None, secret=None, timeout=45):
 
 d.http_json = api
 d.http_chat = lambda h, p, body, secret, seconds, cancel: api(h, p, body, secret, seconds)
+d.WINDOW = 0.2  # the per-minute limit, shortened so that sections do not wait
 d.catalog = lambda: ['first-free', 'second-free']
 d.binary = lambda: '/fixture/opencode'
 d.monitoring.fetch_public_text = lambda u: (
