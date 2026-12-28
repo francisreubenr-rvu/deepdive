@@ -10,14 +10,30 @@ In the app, enter your own xAI (Grok API) and Tavily API keys in native Settings
 
 ## Build from source
 
-Requires macOS with Xcode Command Line Tools, build Python (3.14+ or a compatible Python with `zstd` available), and OpenCode v2.5.1 installed under the Homebrew Cellar at `/opt/homebrew/Cellar/opencode/2.5.1` if you want the bundled CLI. No API keys are needed to build. The build checks the pinned Python upstream archive and packages a fixed list of resources, excluding user data.
+Requires macOS with Xcode Command Line Tools and build Python (3.14+ or a compatible Python with `zstd` available). No API keys are needed to build. `--fetch-runtime` downloads the pinned CPython and OpenCode v2.5.1 release archives and checks their size and SHA-256; nothing else downloads anything. The build packages a fixed list of resources, excluding user data.
 
 ```sh
 ./build_native.sh --fetch-runtime
 ./build_native.sh release
 ```
 
-The resulting app and disk image are in the ignored `build/` directory. If the pinned OpenCode binary is not present, the build does not bundle it; the user must install a compatible CLI to use free workers. The local release path does not notarize or publish the image. Public distribution requires an appropriate Developer ID and separate notarization workflow.
+The resulting app and disk image are in the ignored `build/` directory. OpenCode is always bundled and keeps the signature of its publisher. The local release path does not notarize or publish the image.
+
+Other modes: `--smoke` builds a throwaway app and tests its window, links, Settings and shutdown; `--check-backend` tests the packaged backend; `--app-only` skips the disk image.
+
+### Public distribution
+
+This needs a paid Apple Developer account with a Developer ID Application certificate in your keychain.
+
+```sh
+./build_native.sh --distribution          # audits the sources, signs with Developer ID, uploads nothing
+./build_native.sh --notarization-check    # says what is missing, or how to submit
+xcrun notarytool submit build/DeepDive.dmg --keychain-profile YOUR_PROFILE --wait
+xcrun stapler staple build/DeepDive.dmg
+./build_native.sh --notarization-check    # exits 0 once the image is notarized and stapled
+```
+
+`xcrun notarytool store-credentials YOUR_PROFILE` creates the profile once. Submitting uploads the image to Apple, so no script here does it.
 
 ## Tests
 
