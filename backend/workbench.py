@@ -72,10 +72,10 @@ def available_providers():
     return [
         {
             'id': 'deepdive',
-            'label': 'Grok orchestration · Free OpenCode · Tavily',
-            'available': bool(dd.key('XAI_API_KEY') and dd.key('TAVILY_API_KEY')),
+            'label': 'Groq orchestration · Free OpenCode · Tavily',
+            'available': bool(dd.key('GROQ_API_KEY') and dd.key('TAVILY_API_KEY')),
             'live_research': True,
-            'note': 'Grok plans and ranks zero-priced OpenCode workers; Tavily retrieves public evidence. Fallback uses Grok only with explicit approval.',
+            'note': 'Groq plans and ranks zero-priced OpenCode workers; Tavily retrieves public evidence. Fallback uses Groq only with explicit approval.',
         }
     ]
 
@@ -90,10 +90,10 @@ def dependencies():
             'url': 'https://opencode.ai/docs/',
         },
         {
-            'name': 'Grok key',
-            'available': bool(dd.key('XAI_API_KEY')),
+            'name': 'Groq key',
+            'available': bool(dd.key('GROQ_API_KEY')),
             'guide': 'Paste your own API key in native Settings; configure provider-side spending limits.',
-            'url': 'https://console.x.ai/',
+            'url': 'https://console.groq.com/',
         },
         {
             'name': 'Tavily key',
@@ -127,7 +127,7 @@ def new_run(item, consent=False):
         raise ValueError('Confirm provider usage before starting.')
     if item.get('provider', 'deepdive') != 'deepdive':
         raise ValueError('Only DeepDive routing is supported.')
-    if not dd.key('XAI_API_KEY') or not dd.key('TAVILY_API_KEY'):
+    if not dd.key('GROQ_API_KEY') or not dd.key('TAVILY_API_KEY'):
         raise ValueError('Paste both API keys in DeepDive Settings and reopen the app.')
     budget = dd.limits(item)
     provider = 'deepdive'
@@ -179,7 +179,7 @@ def new_run(item, consent=False):
             'detail': 'Preparing research protocol',
             'model': None,
             **budget,
-            'grok_calls': 0,
+            'groq_calls': 0,
             'free_calls': 0,
             'searches': 0,
             'routes': [],
@@ -242,7 +242,7 @@ def deepdive_worker(id):
 
     try:
         update(
-            state='running', stage='Preparing research', detail='Checking live free model catalog and Grok allowance.'
+            state='running', stage='Preparing research', detail='Checking live free model catalog and Groq allowance.'
         )
         run = dd.Run(j, update, cancelled, process, folder, (ctx or {}).get('claims', []))
         run.collect(run.plan())
@@ -744,7 +744,7 @@ class Handler(base.Handler):
                     {
                         'csrf': base.TOKEN,
                         'mode': 'desktop-local',
-                        'models': ['Free OpenCode', 'Grok'],
+                        'models': ['Free OpenCode', 'Groq'],
                         'effort': 'bounded',
                         'providers': available_providers(),
                         'pipelines': list_pipelines(),

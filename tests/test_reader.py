@@ -280,7 +280,7 @@ class ReasonsForUnreadPages(unittest.TestCase):
             patch.object(m, '_read', site.read),
         ):
             run = d.Run(
-                {'as_of': '2026-12-28', 'search_cap': 1, 'grok_cap': 1, 'allow_fallback': False},
+                {'as_of': '2026-12-28', 'search_cap': 1, 'groq_cap': 1, 'allow_fallback': False},
                 lambda **kw: seen.update(kw),
                 lambda: False,
                 None,

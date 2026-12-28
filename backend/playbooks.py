@@ -35,7 +35,7 @@ def validate(body):
         raise ValueError('A dollar limit cannot be enforced here. Set it with the provider, and limit calls instead.')
     calls = research.get('request_cap', 2)
     if type(calls) is not int or not 1 <= calls <= 2:
-        raise ValueError('A playbook may save a limit of one or two Grok calls.')
+        raise ValueError('A playbook may save a limit of one or two Groq calls.')
     scenario = body.get('scenario', {})
     if not isinstance(scenario, dict) or set(scenario) - {
         'share_pct',

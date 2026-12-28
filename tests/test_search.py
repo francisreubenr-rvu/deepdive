@@ -20,15 +20,15 @@ class Research:
     """One run with a scripted planner, search provider and web."""
 
     def __init__(self, again=AGAIN, plan=None, page=lambda url: 'Acme competes with Bolt Robotics.', fail=(), **job):
-        self.asked, self.opened, self.grok = [], [], []
+        self.asked, self.opened, self.groq = [], [], []
         self.seen = {}
         j = {
             'company': 'Acme',
             'website': 'acme.com',
             'market': '',
             'kind': 'competitor',
-            'grok_model': 'grok-4.7',
-            'grok_cap': 4,
+            'groq_model': 'openai/gpt-oss-120b',
+            'groq_cap': 4,
             'free_cap': 4,
             'search_cap': 8,
             'allow_fallback': True,
@@ -38,13 +38,12 @@ class Research:
         }
 
         def stream(host, path, body, secret, seconds, cancel):
-            prompt = body['input'][1]['content']
-            self.grok.append(prompt)
-            text = again if len(self.grok) > 1 else json.dumps({'queries': plan or PLAN})
+            prompt = body['messages'][1]['content']
+            self.groq.append(prompt)
+            text = again if len(self.groq) > 1 else json.dumps({'queries': plan or PLAN})
             if isinstance(text, Exception):
                 raise text
-            message = {'type': 'message', 'content': [{'type': 'output_text', 'text': text}]}
-            return {'status': 'completed', 'output': [message]}
+            return {'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}
 
         def search(host, path, body=None, *a, **k):
             q = body['query']
@@ -63,7 +62,7 @@ class Research:
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.object(d, 'binary', lambda: None),
-            patch.object(d, 'http_stream', stream),
+            patch.object(d, 'http_chat', stream),
             patch.object(d, 'http_json', search),
             patch.object(d.monitoring, 'fetch_public_text', fetch),
         ):
@@ -80,12 +79,12 @@ class TwoRounds(unittest.TestCase):
         r = Research()
         self.assertIsNone(r.error)
         self.assertEqual(r.asked[:5], PLAN[:4] + ['Bolt Robotics revenue'])
-        self.assertIn('competes with Bolt Robotics', r.grok[1])
+        self.assertIn('competes with Bolt Robotics', r.groq[1])
         self.assertEqual(r.run.peers, ['Bolt Robotics'], 'a name that is on no page is not carried forward')
 
     def test_the_approved_limits_hold(self):
         r = Research(again=json.dumps({'peers': [], 'queries': [f'Bolt fact {i}' for i in range(30)]}))
-        self.assertEqual((len(r.asked), r.run.searches, r.run.grok_calls), (8, 8, 2))
+        self.assertEqual((len(r.asked), r.run.searches, r.run.groq_calls), (8, 8, 2))
         self.assertEqual(len(r.opened), d.OPEN_LIMIT)
 
     def test_new_results_are_opened_before_leftovers(self):
@@ -93,18 +92,18 @@ class TwoRounds(unittest.TestCase):
         self.assertTrue(all('acme-topic' in u for u in r.opened[:12]))
         self.assertEqual(sum('bolt-robotics' in u for u in r.opened[12:17]), 5)
 
-    def test_grok_keeps_its_calls_for_the_report(self):
+    def test_groq_keeps_its_calls_for_the_report(self):
         for job, calls in (
-            ({'grok_cap': 3}, 1),
-            ({'grok_cap': 3, 'allow_fallback': False}, 2),
-            ({'grok_cap': 1, 'allow_fallback': False}, 1),
+            ({'groq_cap': 3}, 1),
+            ({'groq_cap': 3, 'allow_fallback': False}, 2),
+            ({'groq_cap': 1, 'allow_fallback': False}, 1),
         ):
             r = Research(**job)
-            self.assertEqual((r.run.grok_calls, len(r.asked)), (calls, 8), job)
+            self.assertEqual((r.run.groq_calls, len(r.asked)), (calls, 8), job)
 
     def test_a_small_search_allowance_is_spent_in_one_round(self):
         r = Research(search_cap=3)
-        self.assertEqual((r.asked, r.run.grok_calls), (PLAN[:3], 1))
+        self.assertEqual((r.asked, r.run.groq_calls), (PLAN[:3], 1))
 
     def test_the_first_plan_is_used_when_the_second_look_fails(self):
         for again in ('not json', '{"queries": "x"}', '{"queries": ["https://acme.com/x"]}', d.EngineError('down')):
@@ -113,7 +112,7 @@ class TwoRounds(unittest.TestCase):
 
     def test_no_second_look_after_the_search_provider_stops(self):
         r = Research(fail=(2,))
-        self.assertEqual((len(r.asked), r.run.grok_calls, r.error), (2, 1, None))
+        self.assertEqual((len(r.asked), r.run.groq_calls, r.error), (2, 1, None))
         self.assertIsInstance(Research(fail=(1,)).error, d.EngineError)
 
     def test_stopping_ends_the_second_look(self):
@@ -170,7 +169,7 @@ class Passages(unittest.TestCase):
     def test_a_quotation_is_checked_against_the_whole_page(self):
         r = Research(page=lambda url: self.PAGE, search_cap=1)
         seen = {}
-        with patch.object(r.run, 'grok', lambda *a: '{}'):
+        with patch.object(r.run, 'groq', lambda *a: '{}'):
             r.run.models = []
             r.run.synth('TASK', lambda doc, packet: seen.update(packet) or doc)
         page = seen['E001']

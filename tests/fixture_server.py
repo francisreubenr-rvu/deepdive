@@ -136,19 +136,26 @@ def report(brief):
 
 def response(value):
     return {
-        'status': 'completed',
-        'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': json.dumps(value)}]}],
-        'usage': {'input_tokens': 11, 'output_tokens': 22, 'total_tokens': 33},
+        'object': 'chat.completion',
+        'choices': [
+            {
+                'index': 0,
+                'message': {'role': 'assistant', 'content': json.dumps(value)},
+                'finish_reason': 'stop',
+            }
+        ],
+        'usage': {'prompt_tokens': 11, 'completion_tokens': 22, 'total_tokens': 33},
     }
 
 
 def api(h, p, body=None, secret=None, timeout=45):
     calls.append((h, p))
-    assert h in ('api.x.ai', 'api.tavily.com')
-    if h == 'api.x.ai':
-        t = body['input'][-1]['content']
-        assert body['store'] is False and not body.get('tools')
-        if 'FORCE GROK FAILURE' in t and not t.startswith('Plan searches'):
+    assert h in ('api.groq.com', 'api.tavily.com')
+    if h == 'api.groq.com':
+        assert p == '/openai/v1/chat/completions'
+        t = body['messages'][-1]['content']
+        assert not body.get('tools') and not body.get('stream')
+        if 'FORCE GROQ FAILURE' in t and not t.startswith('Plan searches'):
             raise d.EngineError('Synthetic timeout.')
         if t.startswith('Plan searches'):
             return response(
@@ -175,7 +182,7 @@ def api(h, p, body=None, secret=None, timeout=45):
 
 
 d.http_json = api
-d.http_stream = lambda h, p, body, secret, seconds, cancel: api(h, p, body, secret, seconds)
+d.http_chat = lambda h, p, body, secret, seconds, cancel: api(h, p, body, secret, seconds)
 d.catalog = lambda: ['first-free', 'second-free']
 d.binary = lambda: '/fixture/opencode'
 d.monitoring.fetch_public_text = lambda u: (

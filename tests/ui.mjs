@@ -108,14 +108,14 @@ async function verify(allow) {
     return label.kids[0];
   };
   context.t.evidenceSelection.add('c1');
-  const fallback = box('Allow Grok synthesis');
+  const fallback = box('Allow Groq synthesis');
   assert.equal(fallback.checked, true, 'It starts the way the main form does');
   fallback.checked = allow;
   const button = root.all.find((x) => x.tag === 'button' && x.textContent === 'Verify selected claims');
   const before = sent.length;
   await button.onclick();
   assert.equal(sent.length, before, 'Nothing is sent before usage is approved');
-  box('Approve up to 4 Grok calls').checked = true;
+  box('Approve up to 4 Groq calls').checked = true;
   await button.onclick();
   return sent.at(-1);
 }
@@ -124,5 +124,5 @@ assert.equal((await verify(true)).allow_fallback, true);
 const refused = await verify(false);
 assert.equal(refused.allow_fallback, false);
 assert.deepEqual([...refused.claim_ids], ['c1']);
-console.log('PASS claim checks ask about the Grok fallback and send the answer');
+console.log('PASS claim checks ask about the Groq fallback and send the answer');
 process.exit(0);

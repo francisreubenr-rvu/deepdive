@@ -238,10 +238,10 @@ async function evidencePage(serial) {
   const chosen = E('span', evidenceSelection.size + ' of 5 selected', 'meta');
   tools.append(filter, chosen);
   const claims = E('div');
-  const fallback = check('Allow Grok synthesis if no free OpenCode worker can finish.');
+  const fallback = check('Allow Groq synthesis if no free OpenCode worker can finish.');
   fallback[1].checked = true;
   const consent = check(
-    'Approve up to 4 Grok calls (one or two for planning, the rest only if Grok synthesis is allowed above), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
+    'Approve up to 4 Groq calls (one or two for planning, the rest only if Groq synthesis is allowed above), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
   );
   const verify = button(
     'Verify selected claims',
@@ -499,7 +499,7 @@ async function providersPage() {
   const root = E('div'),
     s = group(
       'DeepDive research engine',
-      'Grok plans; Tavily collects; zero-price OpenCode workers synthesize. Grok fallback is approved per report.',
+      'Groq plans; Tavily collects; zero-price OpenCode workers synthesize. Groq fallback is approved per report.',
     );
   if (window.webkit?.messageHandlers?.native) {
     const a = E('a', 'Open native Settings', 'secondary');

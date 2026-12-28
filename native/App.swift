@@ -59,8 +59,8 @@ final class ReadyReader {
     }
 }
 
-private enum StoredKey: String { case grok, tavily
-    var label:String {self == .grok ? "Grok" : "Tavily"}
+private enum StoredKey: String { case groq, tavily
+    var label:String {self == .groq ? "Groq" : "Tavily"}
 }
 private enum SettingsStore {
     static let defaultKey = "researchDefaultProvider"
@@ -71,10 +71,10 @@ private enum SettingsStore {
     static var sandboxSecrets: [StoredKey:String] = [:]
     static var selected:String {"deepdive"}
     static func choose(_ choice:String) {}
-    static func readForLaunch(_ kind:StoredKey = .grok) -> String? {sandboxSecrets[kind]}
-    static func status(_ kind:StoredKey = .grok)->OSStatus {sandboxSecrets[kind]==nil ? errSecItemNotFound:errSecSuccess}
-    static func store(_ raw:String,_ kind:StoredKey = .grok)->OSStatus {sandboxSecrets[kind]=raw;return errSecSuccess}
-    static func remove(_ kind:StoredKey = .grok)->OSStatus {sandboxSecrets[kind]=nil;return errSecSuccess}
+    static func readForLaunch(_ kind:StoredKey = .groq) -> String? {sandboxSecrets[kind]}
+    static func status(_ kind:StoredKey = .groq)->OSStatus {sandboxSecrets[kind]==nil ? errSecItemNotFound:errSecSuccess}
+    static func store(_ raw:String,_ kind:StoredKey = .groq)->OSStatus {sandboxSecrets[kind]=raw;return errSecSuccess}
+    static func remove(_ kind:StoredKey = .groq)->OSStatus {sandboxSecrets[kind]=nil;return errSecSuccess}
     #else
     static var selected:String {"deepdive"}
     static func choose(_ choice:String) {}
@@ -84,14 +84,14 @@ private enum SettingsStore {
         kSecAttrAccount:kind.rawValue+"-api-key",
         kSecAttrSynchronizable:false
     ]}
-    static func status(_ kind:StoredKey = .grok)->OSStatus {
+    static func status(_ kind:StoredKey = .groq)->OSStatus {
         var q=query(kind); q[kSecMatchLimit]=kSecMatchLimitOne
         let context=LAContext();context.interactionNotAllowed=true
         q[kSecReturnAttributes]=true;q[kSecUseAuthenticationContext]=context
         var attributes:CFTypeRef?
         return SecItemCopyMatching(q as CFDictionary,&attributes)
     }
-    static func readForLaunch(_ kind:StoredKey = .grok)->String? {
+    static func readForLaunch(_ kind:StoredKey = .groq)->String? {
         // Non-interactive lookup: if macOS refuses access, never fill the UI with a cached key or prompt on launch.
         let context=LAContext();context.interactionNotAllowed=true
         var q=query(kind);q[kSecMatchLimit]=kSecMatchLimitOne;q[kSecReturnData]=true;q[kSecUseAuthenticationContext]=context
@@ -99,7 +99,7 @@ private enum SettingsStore {
         guard SecItemCopyMatching(q as CFDictionary,&result)==errSecSuccess, let bytes=result as? Data else {return nil}
         return String(data:bytes,encoding:.utf8)
     }
-    static func store(_ raw:String,_ kind:StoredKey = .grok)->OSStatus {
+    static func store(_ raw:String,_ kind:StoredKey = .groq)->OSStatus {
         let data=Data(raw.utf8)
         var q=query(kind); q[kSecValueData]=data; q[kSecAttrLabel]="DeepDive · "+kind.label+" API key"
         let added=SecItemAdd(q as CFDictionary,nil)
@@ -108,7 +108,7 @@ private enum SettingsStore {
         }
         return added
     }
-    static func remove(_ kind:StoredKey = .grok)->OSStatus {
+    static func remove(_ kind:StoredKey = .groq)->OSStatus {
         let result=SecItemDelete(query(kind) as CFDictionary)
         return result==errSecItemNotFound ? errSecSuccess:result
     }
@@ -253,7 +253,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var currentTavilyAvailable=false
     var detectedPython:String?
     var backendPaths:[String]=[]
-    let guideLinks=["https://www.python.org/downloads/macos/","https://opencode.ai/docs/","https://opencode.ai/docs/","https://platform.grok.com/","https://app.tavily.com/"]
+    let guideLinks=["https://www.python.org/downloads/macos/","https://opencode.ai/docs/","https://opencode.ai/docs/","https://console.groq.com/","https://app.tavily.com/"]
     var directKeyOverride:Bool {
         #if FIELDWORK_SMOKE
         return false
@@ -389,9 +389,9 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         env["DEEPDIVE_EXIT_WITH_PARENT"]="1"
         #if !FIELDWORK_SMOKE
         if let tavily=SettingsStore.readForLaunch(.tavily),!tavily.isEmpty {env["TAVILY_API_KEY"]=tavily}
-        if let grok=SettingsStore.readForLaunch(.grok),!grok.isEmpty {env["XAI_API_KEY"]=grok}
+        if let groq=SettingsStore.readForLaunch(.groq),!groq.isEmpty {env["GROQ_API_KEY"]=groq}
         #endif
-        currentKeyAvailable=env["XAI_API_KEY"] != nil;currentTavilyAvailable=env["TAVILY_API_KEY"] != nil
+        currentKeyAvailable=env["GROQ_API_KEY"] != nil;currentTavilyAvailable=env["TAVILY_API_KEY"] != nil
         env["DEEPDIVE_DATA_DIR"]=home+"/Library/Application Support/DeepDive"
         #if FIELDWORK_SMOKE
         guard let smokeDir=ProcessInfo.processInfo.environment["FIELDWORK_SMOKE_DIR"] else { show("Missing smoke test folder."); return }
@@ -440,7 +440,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             default: return "Keychain status unavailable. Unlock the login keychain and try again."
             }
         }
-        prefsKeyStatus?.stringValue=summary(.grok)+(directKeyOverride ? " The explicit launch environment takes precedence.":"")
+        prefsKeyStatus?.stringValue=summary(.groq)+(directKeyOverride ? " The explicit launch environment takes precedence.":"")
         prefsTavilyStatus?.stringValue=summary(.tavily)+(tavilyKeyOverride ? " The explicit launch environment takes precedence.":"")
     }
     func dependencyReport()->String {
@@ -472,17 +472,17 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         func row(_ items:[NSView])->NSStackView{let bar=NSStackView(views:items);bar.orientation = .horizontal;bar.spacing=7;return bar}
         add(settingsCaption("Research settings",size:25,bold:true))
         add(settingsCaption("Choose how DeepDive works on this Mac. Changes take effect next launch; saving never interrupts an active job."),full:true)
-        let pick=NSPopUpButton();pick.addItems(withTitles:["Grok · Free OpenCode · Tavily"]);prefsChoice=pick
-        add(settingsCaption("Grok plans the research; Tavily collects public evidence; OpenCode workers use only models listed at zero price. Grok fallback must be approved for each run."),full:true)
+        let pick=NSPopUpButton();pick.addItems(withTitles:["Groq · Free OpenCode · Tavily"]);prefsChoice=pick
+        add(settingsCaption("Groq plans the research; Tavily collects public evidence; OpenCode workers use only models listed at zero price. Groq fallback must be approved for each run."),full:true)
         add(settingsCaption("Some free OpenCode models may keep what you send them and use it to improve the model. Do not enter anything confidential in a research request."),full:true)
         spacer()
-        add(settingsCaption("Grok API key",size:15,bold:true))
-        let key=NSSecureTextField();key.placeholderString="Paste your xAI API key";key.setAccessibilityLabel("New Grok API key");key.cell?.usesSingleLineMode=true;key.font = .monospacedSystemFont(ofSize:13,weight:.regular);prefsKey=key;add(key,full:true)
+        add(settingsCaption("Groq API key",size:15,bold:true))
+        let key=NSSecureTextField();key.placeholderString="Paste your Groq API key";key.setAccessibilityLabel("New Groq API key");key.cell?.usesSingleLineMode=true;key.font = .monospacedSystemFont(ofSize:13,weight:.regular);prefsKey=key;add(key,full:true)
         let kstatus=settingsCaption("");prefsKeyStatus=kstatus;add(kstatus,full:true);refreshSecretStatus()
         let remove=NSButton(title:"Remove saved key…",target:self,action:#selector(removeKey));remove.bezelStyle = .rounded
-        let saveGrok=NSButton(title:"Save entered keys",target:self,action:#selector(saveSettings));saveGrok.bezelStyle = .rounded
-        add(row([saveGrok,guideButton("Grok keys ↗",3),remove]))
-        add(settingsCaption("Grok API is separately metered. Set an explicit spending limit in the xAI console; an API key does not guarantee free usage."),full:true)
+        let saveGroq=NSButton(title:"Save entered keys",target:self,action:#selector(saveSettings));saveGroq.bezelStyle = .rounded
+        add(row([saveGroq,guideButton("Groq keys ↗",3),remove]))
+        add(settingsCaption("Groq bills tokens. Check your plan and limits in the Groq console; an API key does not guarantee free usage."),full:true)
         spacer()
         add(settingsCaption("Dependencies",size:15,bold:true))
         let deps=settingsCaption(dependencyReport());prefsGuide=deps;add(deps,full:true)
@@ -502,8 +502,8 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         prefsWindow=w;w.makeKeyAndOrderFront(nil);w.makeFirstResponder(key)
     }
     @objc func saveSettings() {
-        guard let grok=prefsKey,let tavily=prefsTavilyKey else{return}
-        let values:[(NSSecureTextField,StoredKey)]=[(grok,.grok),(tavily,.tavily)]
+        guard let groq=prefsKey,let tavily=prefsTavilyKey else{return}
+        let values:[(NSSecureTextField,StoredKey)]=[(groq,.groq),(tavily,.tavily)]
         for (field,kind) in values {
             let raw=field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
             if !raw.isEmpty && (raw.utf8.count>512 || !raw.utf8.allSatisfy({$0>=33 && $0<=126})) {
@@ -529,18 +529,18 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         f.stringValue="";refreshSecretStatus();prefsTavilyStatus?.stringValue="Tavily key saved on this Mac. Quit and reopen after current jobs finish. No search was sent."+(tavilyKeyOverride ? " An explicit launch environment still takes precedence.":"")
     }
     @objc func removeTavilyKey(){promptRemove(.tavily)}
-    @objc func removeKey(){promptRemove(.grok)}
+    @objc func removeKey(){promptRemove(.groq)}
     private func promptRemove(_ kind:StoredKey) {
         guard let w=prefsWindow else{return}
         let a=NSAlert();a.messageText="Remove DeepDive’s "+kind.label+" key?";a.informativeText="This removes only this provider’s DeepDive Keychain entry. Quit after current jobs finish to stop using it. The key is not revoked at the provider."
         a.addButton(withTitle:"Cancel");let remove=a.addButton(withTitle:"Remove key");remove.hasDestructiveAction=true
         a.beginSheetModal(for:w){[weak self] choice in
             guard let self,choice == .alertSecondButtonReturn else{return}
-            let status=kind == .grok ? self.prefsStatus : self.prefsTavilyStatus
+            let status=kind == .groq ? self.prefsStatus : self.prefsTavilyStatus
             guard SettingsStore.remove(kind)==errSecSuccess else {status?.stringValue="Keychain could not remove this key. Unlock the login keychain and try again.";return}
-            (kind == .grok ? self.prefsKey : self.prefsTavilyKey)?.stringValue=""
+            (kind == .groq ? self.prefsKey : self.prefsTavilyKey)?.stringValue=""
             self.refreshSecretStatus()
-            let override=kind == .grok ? self.directKeyOverride : self.tavilyKeyOverride
+            let override=kind == .groq ? self.directKeyOverride : self.tavilyKeyOverride
             status?.stringValue=override ? "Saved key removed. Relaunch without the environment override to stop using it.":"Saved key removed. Quit and reopen after current jobs finish."
         }
     }
@@ -573,27 +573,27 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     func smokeSettings()->Bool {
         guard let command=NSApp.mainMenu?.items.first?.submenu?.item(withTitle:"Settings…"),command.keyEquivalent=="," else{return false}
         openSettings()
-        guard let panel=prefsWindow,let grok=prefsKey,let tavily=prefsTavilyKey,let choice=prefsChoice,let doc=(panel.contentView as? NSScrollView)?.documentView else{return false}
+        guard let panel=prefsWindow,let groq=prefsKey,let tavily=prefsTavilyKey,let choice=prefsChoice,let doc=(panel.contentView as? NSScrollView)?.documentView else{return false}
         panel.contentView?.layoutSubtreeIfNeeded()
         func saved(_ kind:StoredKey)->String? {SettingsStore.readForLaunch(kind)}
-        let openClean=grok.stringValue.isEmpty && tavily.stringValue.isEmpty && saved(.grok)==nil && saved(.tavily)==nil
-            && choice.numberOfItems==1 && currentDefault=="deepdive" && doc.frame.height>300 && grok.bounds.width>120
+        let openClean=groq.stringValue.isEmpty && tavily.stringValue.isEmpty && saved(.groq)==nil && saved(.tavily)==nil
+            && choice.numberOfItems==1 && currentDefault=="deepdive" && doc.frame.height>300 && groq.bounds.width>120
         // One key saved from its own button leaves the other alone.
         tavily.stringValue="test-only-tavily";saveTavilyKey()
-        let savedOne=tavily.stringValue.isEmpty && saved(.tavily)=="test-only-tavily" && saved(.grok)==nil
+        let savedOne=tavily.stringValue.isEmpty && saved(.tavily)=="test-only-tavily" && saved(.groq)==nil
         tavily.stringValue="bad value";saveTavilyKey()
         let rejectedOne=saved(.tavily)=="test-only-tavily"
         // Both fields are checked before either is stored.
-        grok.stringValue="test-only-grok";tavily.stringValue="bad value";saveSettings()
-        let rejectedBoth=saved(.grok)==nil && saved(.tavily)=="test-only-tavily"
+        groq.stringValue="test-only-groq";tavily.stringValue="bad value";saveSettings()
+        let rejectedBoth=saved(.groq)==nil && saved(.tavily)=="test-only-tavily"
         tavily.stringValue="test-only-tavily-2";saveSettings()
-        let savedBoth=grok.stringValue.isEmpty && tavily.stringValue.isEmpty && saved(.grok)=="test-only-grok" && saved(.tavily)=="test-only-tavily-2"
+        let savedBoth=groq.stringValue.isEmpty && tavily.stringValue.isEmpty && saved(.groq)=="test-only-groq" && saved(.tavily)=="test-only-tavily-2"
         // A reopened window never shows a stored key, and saving it blank keeps both.
         panel.close();openSettings()
         let cleanReopen=prefsKey?.stringValue=="" && prefsTavilyKey?.stringValue==""
         saveSettings()
-        let blankPreserved=saved(.grok)=="test-only-grok" && saved(.tavily)=="test-only-tavily-2"
-        let removedOne=SettingsStore.remove(.grok)==errSecSuccess && SettingsStore.status(.grok)==errSecItemNotFound && saved(.tavily)=="test-only-tavily-2"
+        let blankPreserved=saved(.groq)=="test-only-groq" && saved(.tavily)=="test-only-tavily-2"
+        let removedOne=SettingsStore.remove(.groq)==errSecSuccess && SettingsStore.status(.groq)==errSecItemNotFound && saved(.tavily)=="test-only-tavily-2"
         let removedBoth=SettingsStore.remove(.tavily)==errSecSuccess && SettingsStore.status(.tavily)==errSecItemNotFound
         prefsWindow?.close()
         return openClean && savedOne && rejectedOne && rejectedBoth && savedBoth && cleanReopen && blankPreserved && removedOne && removedBoth

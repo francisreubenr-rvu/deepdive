@@ -5,7 +5,7 @@ import argparse, ast, json, re, subprocess, sys
 import bundle_resources
 
 SECRETS = re.compile(
-    r"\b(?:sk|tvly|xai|rk)-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}|\bAKIA[A-Z0-9]{16}\b|"
+    r"\b(?:sk|tvly|rk)-[A-Za-z0-9_-]{20,}|\bgsk_[A-Za-z0-9]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}|\bAKIA[A-Z0-9]{16}\b|"
     r"\bAIza[A-Za-z0-9_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
 )
 HOMES = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+/")

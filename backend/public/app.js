@@ -118,7 +118,7 @@ $('#dd-message').oninput = () => {
   $('#usage').checked = false;
   ddRenderBrief();
 };
-['dd-grok', 'dd-search', 'dd-free', 'dd-fallback', 'company', 'website', 'market', 'pipeline'].forEach((id) =>
+['dd-groq', 'dd-search', 'dd-free', 'dd-fallback', 'company', 'website', 'market', 'pipeline'].forEach((id) =>
   $('#' + id).addEventListener('input', () => {
     $('#usage').checked = false;
   }),
@@ -139,8 +139,8 @@ $('#research').onsubmit = async (e) => {
       market: $('#market').value,
       research_brief: brief,
       consent: $('#usage').checked,
-      grok_model: $('#dd-grok').value,
-      grok_cap: Number($('#research-request-cap').value),
+      groq_model: $('#dd-groq').value,
+      groq_cap: Number($('#research-request-cap').value),
       search_cap: Number($('#dd-search').value),
       free_cap: Number($('#dd-free').value),
       allow_fallback: $('#dd-fallback').checked,
@@ -1315,11 +1315,11 @@ function fwRunProgress(j) {
   if (j.request_cap) row('Dispatch ceiling', String(j.request_cap));
   if (num(j.dispatches_used)) row('Dispatches used', String(j.dispatches_used));
   if (j.provider === 'deepdive') {
-    row('Grok calls', (j.grok_calls || 0) + ' / ' + j.grok_cap);
+    row('Groq calls', (j.groq_calls || 0) + ' / ' + j.groq_cap);
     row('Free worker attempts', (j.free_calls || 0) + ' / ' + j.free_cap);
     row('Tavily calls', (j.searches || 0) + ' / ' + j.search_cap);
     row('Routing history', (j.routes || []).map((r) => r.model + ' — ' + r.state).join(' · '));
-    row('Cost', 'Grok/Tavily credits or charges; free OpenCode only');
+    row('Cost', 'Groq/Tavily credits or charges; free OpenCode only');
   } else row('Cost', 'Local only');
   if (j.validation || j.validation_status) row('Validation', fwString(j.validation || j.validation_status));
 }
@@ -1388,7 +1388,7 @@ function updateEngine() {
   const ready = engineConfig?.providers?.[0]?.available;
   $('#engine-notice').textContent = ready
     ? 'Keys supplied. Free catalog and provider access are checked during research.'
-    : 'Open Settings and paste your Grok and Tavily keys, then reopen DeepDive.';
+    : 'Open Settings and paste your Groq and Tavily keys, then reopen DeepDive.';
 }
 $('#engine').onchange = () => {
   $('#usage').checked = false;

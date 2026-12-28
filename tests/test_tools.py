@@ -94,7 +94,7 @@ class Tools(Server):
         self.assertEqual((one['version'], two['version'], two['research']['request_cap']), (1, 2, 1))
         skill = zipfile.ZipFile(io.BytesIO(self.get(f'/api/playbooks/{one["id"]}/skill/2.zip')))
         self.assertEqual(len(skill.namelist()), 3)
-        self.assertIn('one or two Grok calls', self.refused('/api/playbooks', {**body, 'research': {'request_cap': 3}}))
+        self.assertIn('one or two Groq calls', self.refused('/api/playbooks', {**body, 'research': {'request_cap': 3}}))
         self.assertIn('dollar limit', self.refused('/api/playbooks', {**body, 'research': {'budget_usd': 5}}))
 
     def test_intelligence_builds_a_dashboard_from_reviewed_records(self):

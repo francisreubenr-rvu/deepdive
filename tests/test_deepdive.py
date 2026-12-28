@@ -56,7 +56,7 @@ class Policy(unittest.TestCase):
     def test_key_protection(self):
         # Invented, in the shape of real ones. Built here so that no scanner takes them for live keys.
         run = 'a1B2c3D4e5F6g7H8i9J0k1L2'
-        keys = ['tvly-dev-' + run, 'xai-' + run * 3, 'sk-' + run, 'sk-proj-' + run + '_' + run, 'ghp_' + run]
+        keys = ['tvly-dev-' + run, 'gsk_' + run * 3, 'sk-' + run, 'sk-proj-' + run + '_' + run, 'ghp_' + run]
         keys += ['Bearer ' + run, 'api_key=hunter2pass', 'API key: ' + run, run + run]
         paths = [
             d.safe_scope,
@@ -75,7 +75,7 @@ class Policy(unittest.TestCase):
             d.safe_scope('Compare Acme short-word')
 
     def test_names_that_look_like_key_prefixes_are_accepted(self):
-        names = ['SK-II', 'SK-Hynix', 'SK-On', 'sk-learn', 'Bearer Security', 'Bearer Brand Holdings', 'xAI-Grok 4']
+        names = ['SK-II', 'SK-Hynix', 'SK-On', 'sk-learn', 'Bearer Security', 'Bearer Brand Holdings', 'GSK-Vaccines']
         names += ['API key: pricing', 'sk-hynix-hbm4-memory-roadmap-for-2027-and-beyond-analysis']
         for name in names:
             with self.subTest(name):
@@ -87,8 +87,8 @@ class Policy(unittest.TestCase):
         self.assertTrue(director_discovery._url('https://www.sk-ii.com/products/sk-ii/essence'))
 
     def test_caps(self):
-        self.assertEqual(d.limits({})['grok_cap'], 4)
-        for k, v in [('grok_cap', 0), ('search_cap', 17), ('free_cap', True)]:
+        self.assertEqual(d.limits({})['groq_cap'], 4)
+        for k, v in [('groq_cap', 0), ('search_cap', 17), ('free_cap', True)]:
             with self.assertRaises(ValueError):
                 d.limits({k: v})
 
@@ -105,7 +105,7 @@ class Server(unittest.TestCase):
             'PATH': '/usr/bin:/bin',
             'DEEPDIVE_DATA_DIR': root + '/data',
             'TAVILY_API_KEY': 'test-only-tavily',
-            'XAI_API_KEY': 'test-only-grok',
+            'GROQ_API_KEY': 'test-only-groq',
             'SSL_CERT_FILE': '/etc/ssl/cert.pem',
         }
         cls.p = subprocess.Popen(
@@ -163,7 +163,7 @@ class Server(unittest.TestCase):
                 'allow_fallback': allow,
                 'search_cap': 1,
                 'free_cap': 10,
-                'grok_cap': cap,
+                'groq_cap': cap,
             },
         )
         for _ in range(240):
@@ -178,7 +178,7 @@ class Integration(Server):
     def test_01_switch(self):
         j = self.run_job('CUSTOM EMPHASIS: synthetic request')
         self.assertEqual(j['state'], 'ready', j)
-        self.assertEqual(j['grok_calls'], 1)
+        self.assertEqual(j['groq_calls'], 1)
         self.assertEqual(j['free_calls'], 2)
         self.assertEqual([x['state'] for x in j['routes']], ['completed', 'limited', 'completed'])
         r = self.api('/api/runs/' + j['id'] + '/dossier.json')
@@ -188,18 +188,18 @@ class Integration(Server):
     def test_02_fallback(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE')
         self.assertEqual(j['state'], 'ready', j)
-        self.assertEqual(j['grok_calls'], 2)
-        self.assertEqual(j['routes'][-1]['provider'], 'Grok')
+        self.assertEqual(j['groq_calls'], 2)
+        self.assertEqual(j['routes'][-1]['provider'], 'Groq')
 
     def test_03_no_fallback(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE', False)
         self.assertEqual(j['state'], 'failed', j)
-        self.assertEqual(j['grok_calls'], 1)
+        self.assertEqual(j['groq_calls'], 1)
 
     def test_04_cap(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE', True, 1)
         self.assertEqual(j['state'], 'failed', j)
-        self.assertEqual(j['grok_calls'], 1)
+        self.assertEqual(j['groq_calls'], 1)
 
     def test_06_invented_facts_are_not_reported(self):
         j = self.run_job('CUSTOM EMPHASIS: INVENT FACTS')
@@ -215,9 +215,9 @@ class Integration(Server):
             self.assertNotIn(invented, json.dumps(r))
             self.assertNotIn(invented, text)
 
-    def test_04b_a_failed_grok_call_is_not_sent_again(self):
-        j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE, FORCE GROK FAILURE')
-        self.assertEqual((j['state'], j['grok_calls']), ('failed', 2), j)  # one plan, one fallback
+    def test_04b_a_failed_groq_call_is_not_sent_again(self):
+        j = self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE, FORCE GROQ FAILURE')
+        self.assertEqual((j['state'], j['groq_calls']), ('failed', 2), j)  # one plan, one fallback
 
     def test_04c_a_rejected_answer_is_repaired_with_the_reason(self):
         j = self.run_job('CUSTOM EMPHASIS: FORCE ONE REPAIR')

@@ -3,8 +3,8 @@
 import os
 import re
 
-STORED = ('XAI_API_KEY', 'TAVILY_API_KEY')
-_PREFIXED = re.compile(r'(?i)(?<![a-z0-9])(?:(?:sk|tvly|xai)[-_]|gh[pousr]_|github_pat_|bearer[\s_-]+)([\w.~+/=-]+)')
+STORED = ('GROQ_API_KEY', 'TAVILY_API_KEY')
+_PREFIXED = re.compile(r'(?i)(?<![a-z0-9])(?:(?:sk|tvly|gsk)[-_]|gh[pousr]_|github_pat_|bearer[\s_-]+)([\w.~+/=-]+)')
 _LABELLED = re.compile(r'(?i)\bapi[\s_-]?key\s*[:=]\s*["\']?([^\s"\']+)')
 _LONG = re.compile(r'[A-Za-z0-9_=-]{40,}')
 
