@@ -8,7 +8,7 @@ The tested 1.0 disk image is for Apple Silicon, macOS 13 or later. It includes C
 
 The released image predates the provider choices described here; build from source to use them.
 
-In the app, paste a key for at least one provider in native Settings, and a Tavily key if you want Tavily search. Each key is stored separately in Keychain; keys saved by earlier versions keep working. Set the order, the models and the free-model switch in Workspace, Engines & method, where each key can be tested with a request that spends no tokens. Review the limits and the provider names in the consent line before starting research. A run may make up to 12 AI calls by default (1 to 20). Providers and Tavily may charge; call limits are not dollar limits. Some free OpenCode models may keep what you type and use it to improve the model, so do not enter anything confidential while they are on; [OpenCode lists what each one does](https://opencode.ai/docs/zen). The provider requests have been tested against local stand-ins built from each provider's documentation, not against the live services.
+In the app, paste a key for at least one provider in Settings, and a Tavily key if you want Tavily search. Each key is stored separately in Keychain; keys saved by earlier versions keep working. Set the order, the models and the free-model switch in Workspace, Providers, where each key can be tested with a request that spends no tokens. Review the limits and the provider names in the consent line before starting research. A run may make up to 12 AI calls by default (1 to 20). Providers and Tavily may charge; call limits are not dollar limits. Some free OpenCode models may keep what you type and use it to improve the model, so do not enter anything confidential while they are on; [OpenCode lists what each one does](https://opencode.ai/docs/zen). DeepSeek has been tested live: it searched and wrote a full competitor report with only its own key. The other providers and Tavily have been tested only against local stand-ins built from their documentation.
 
 ## Build from source
 
@@ -48,7 +48,7 @@ They need no keys, no network and no Mac, and spend no credits: sources, provide
 
 GitHub runs all of this on every pull request, together with the formatting checks (`ruff format`, `ruff check` and `prettier`, settings in the repository). When the native code changes, a Mac there also checks that the app compiles. It does not build, sign or open it.
 
-The previous browser walkthrough was run against the local synthetic fixture server. Its test source is in `qa/ui.mjs`. Install Playwright in this checkout (and Chromium via `npx playwright install chromium`), start the fixture server in an isolated local directory using synthetic keys, and set `DD_ORIGIN` to its printed loopback address before invoking `node qa/ui.mjs`. No external provider or Tavily success has been validated with a recipient's own keys.
+The previous browser walkthrough was run against the local synthetic fixture server. Its test source is in `qa/ui.mjs`. Install Playwright in this checkout (and Chromium via `npx playwright install chromium`), start the fixture server in an isolated local directory using synthetic keys, and set `DD_ORIGIN` to its printed loopback address before invoking `node qa/ui.mjs`. It makes no provider requests.
 
 ## Repository boundaries
 
