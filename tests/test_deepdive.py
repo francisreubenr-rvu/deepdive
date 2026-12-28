@@ -266,5 +266,59 @@ class Scheduler(Server):
         self.assertEqual((row['state'], row['error']), ('baseline', None))
 
 
+class ParentWatch(unittest.TestCase):
+    def test_engine_exits_when_the_app_dies(self):
+        parent_src = (
+            'import subprocess, sys, time\n'
+            'p = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, text=True)\n'
+            'line = p.stdout.readline()\n'
+            'print(p.pid, line.strip(), flush=True)\n'
+            'time.sleep(60)\n'
+        )
+        with tempfile.TemporaryDirectory() as root:
+            env = dict(
+                os.environ,
+                HOME=root,
+                DEEPDIVE_DATA_DIR=root + '/data',
+                DEEPDIVE_EXIT_WITH_PARENT='1',
+            )
+            parent = subprocess.Popen(
+                [
+                    sys.executable,
+                    '-B',
+                    '-c',
+                    parent_src,
+                    sys.executable,
+                    '-B',
+                    '-u',
+                    str(BASE / 'tests/fixture_server.py'),
+                    str(BASE / 'backend'),
+                    '--port',
+                    '0',
+                    '--no-scheduler',
+                ],
+                env=env,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                pid, ready = parent.stdout.readline().split(maxsplit=1)
+                self.assertTrue(ready.startswith('FIELDWORK_READY '), ready)
+                pid = int(pid)
+                parent.kill()
+                parent.wait(timeout=10)
+                deadline = time.time() + 6
+                while time.time() < deadline:
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return
+                    time.sleep(0.1)
+                os.kill(pid, 9)
+                self.fail('engine kept running after its parent died')
+            finally:
+                parent.kill()
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

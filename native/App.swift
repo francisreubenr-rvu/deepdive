@@ -282,8 +282,17 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         return URLSession(configuration:c, delegate:NoRedirect(), delegateQueue:nil)
     }()
 
+    var signalSources:[DispatchSourceSignal]=[]
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        // A raw SIGTERM, SIGINT or SIGHUP must take the Cocoa quit path, or the engine is orphaned.
+        signalSources=[SIGTERM,SIGINT,SIGHUP].map { sig in
+            signal(sig,SIG_IGN)
+            let s=DispatchSource.makeSignalSource(signal:sig,queue:.main)
+            s.setEventHandler { NSApp.terminate(nil) }
+            s.resume()
+            return s
+        }
         let menu = NSMenu()
         func submenu(_ title: String, _ items: [(String, Selector, String, AnyObject?)]) {
             let base = NSMenuItem(); menu.addItem(base)
@@ -377,6 +386,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         backendPaths=path
         if FileManager.default.isReadableFile(atPath:"/etc/ssl/cert.pem") {env["SSL_CERT_FILE"]="/etc/ssl/cert.pem"}
         env["DEEPDIVE_DEFAULT_PROVIDER"]=currentDefault
+        env["DEEPDIVE_EXIT_WITH_PARENT"]="1"
         #if !FIELDWORK_SMOKE
         if let tavily=SettingsStore.readForLaunch(.tavily),!tavily.isEmpty {env["TAVILY_API_KEY"]=tavily}
         if let grok=SettingsStore.readForLaunch(.grok),!grok.isEmpty {env["XAI_API_KEY"]=grok}

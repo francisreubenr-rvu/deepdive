@@ -1019,6 +1019,16 @@ def run_server():
 
     signal.signal(signal.SIGTERM, terminate)
     signal.signal(signal.SIGINT, terminate)
+    # The native app sets this so a killed app cannot leave the engine holding the port and the instance lock.
+    if os.environ.get('DEEPDIVE_EXIT_WITH_PARENT') == '1':
+        parent = os.getppid()
+
+        def watch_parent():
+            while os.getppid() == parent:
+                time.sleep(1)
+            terminate(signal.SIGTERM, None)
+
+        threading.Thread(target=watch_parent, daemon=True).start()
     print('FIELDWORK_READY ' + str(srv.server_port), flush=True)
     srv.serve_forever()
 
