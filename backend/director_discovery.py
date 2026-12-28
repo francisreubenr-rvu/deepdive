@@ -17,6 +17,7 @@ import threading
 import time
 from urllib.parse import unquote, urljoin, urlsplit
 
+import credentials
 import monitoring as net
 import retrieval
 import snapshots
@@ -68,7 +69,7 @@ def _opaque(path):
     # Long plain-English article slugs are public navigation, not opaque tokens.
     # Reject unbroken tokens (including UUID-like random path IDs), secret prefixes
     # and long encoded components. Query parameters remain forbidden independently.
-    if re.search(r"(?i)(?:^|[/_-])(?:sk[-_]|gh[pousr]_|github_pat_|bearer[-_]|api[-_]?key[-_])", path):
+    if any(credentials.found(part) for part in path.split("/")):
         return True
     for part in path.split("/"):
         if not re.search(r"[A-Za-z0-9_-]{42,}", part):
@@ -122,10 +123,7 @@ def _public_label(value, maxchars):
         or any(ord(c) < 32 for c in value)
     ):
         raise DiscoveryError("Supply a short public company name and research question.")
-    if re.search(
-        r"(?i)(https?://|[^\s@]+@[^\s@]+\.[a-z]{2,}|\b(?:sk[-_]|gh[pousr]_|github_pat_|bearer\s+)|[A-Za-z0-9_=-]{40,})",
-        value,
-    ):
+    if re.search(r"(?i)https?://|[^\s@]+@[^\s@]+\.[a-z]{2,}", value) or credentials.found(value):
         raise DiscoveryError("Provide public names and topics only; put URLs in approved sources.")
     return " ".join(value.split())
 

@@ -238,8 +238,10 @@ async function evidencePage(serial) {
   const chosen = E('span', evidenceSelection.size + ' of 5 selected', 'meta');
   tools.append(filter, chosen);
   const claims = E('div');
+  const fallback = check('Allow Grok synthesis if no free OpenCode worker can finish.');
+  fallback[1].checked = true;
   const consent = check(
-    'Approve up to 4 Grok calls (planning only unless fallback approved), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
+    'Approve up to 4 Grok calls (planning only unless Grok synthesis is allowed above), 8 Tavily basic searches and 10 free worker attempts to check selected claims. The claims are sent to these providers, and some free OpenCode models may use them to improve their models.',
   );
   const verify = button(
     'Verify selected claims',
@@ -253,6 +255,7 @@ async function evidencePage(serial) {
           provider: 'deepdive',
           report_id: evidenceReport,
           claim_ids: [...evidenceSelection],
+          allow_fallback: fallback[1].checked,
           consent: true,
         });
         openJob(run);
@@ -262,7 +265,7 @@ async function evidencePage(serial) {
     },
     'primary',
   );
-  const verificationBar = append(E('div', null, 'ws-actions'), consent[0], verify);
+  const verificationBar = append(E('div', null, 'ws-actions'), fallback[0], consent[0], verify);
   inspector.append(tools, verificationBar, claims);
   const draw = () => {
     claims.replaceChildren();

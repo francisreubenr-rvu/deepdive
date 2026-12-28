@@ -34,6 +34,7 @@ PATHS = [
     'server.py',
     'monitoring.py',
     'evidence.py',
+    'credentials.py',
     'pipelines.py',
     'public/index.html',
     'public/style.css',

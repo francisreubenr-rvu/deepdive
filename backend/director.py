@@ -5,6 +5,7 @@ the scoped discovery adapter; its aggregate budget is reserved BEFORE crossing I
 
 import contextlib
 import copy
+import credentials
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -357,9 +358,7 @@ def plan_research(company, homepage, question, *, sections=None, approved_urls=N
     target = _public_label(clean(company, 100, 'company'), 100)
     q = _public_label(clean(question, 350, 'public research question'), 350)
     guard(
-        not re.search(
-            r'(?i)(?:https?://|[\w.+-]+@[\w.-]+|\b(?:sk[-_]|gh[pousr]_|bearer |api[_-]?key\s*[:=]))', q + ' ' + target
-        ),
+        not re.search(r'(?i)https?://|[\w.+-]+@[\w.-]+', q + ' ' + target) and not credentials.found(q + ' ' + target),
         'Use public company terms, not URLs, credentials or private contact details.',
     )
     urls = list(dict.fromkeys([url(homepage)] + [url(s) for s in approved_urls or []]))

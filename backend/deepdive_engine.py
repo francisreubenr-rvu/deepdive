@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import credentials
 import factcheck
 import monitoring
 
@@ -467,16 +468,17 @@ def query_ok(q):
         isinstance(q, str)
         and 3 <= len(q) <= 170
         and not re.search(
-            r'(?i)(?:https?://|\b[^\s@]+@[^\s@]+\.[a-z]{2,}|\b(?:sk[-_]|tvly[-_]|xai[-_]|bearer\s+|api[_-]?key\s*[:=])|[A-Za-z0-9_=-]{40,}|[\x00-\x1f])',
+            r'(?i)(?:https?://|\b[^\s@]+@[^\s@]+\.[a-z]{2,}|[\x00-\x1f])',
             q,
         )
+        and not credentials.found(q)
     )
 
 
 def safe_scope(v):
     if not isinstance(v, str) or len(v) > 5000:
         raise ValueError('Research instructions must be under 5,000 characters.')
-    if re.search(r'(?i)(?:\b(?:sk[-_]|tvly[-_]|xai[-_]|bearer\s+|api[_-]?key\s*[:=])|[A-Za-z0-9_=-]{48,})', v):
+    if credentials.found(v):
         raise ValueError('Do not include credentials in research instructions.')
     return v.strip()
 
@@ -537,13 +539,21 @@ def repair_note(raw, exc):
     )
 
 
+def claim_query(claim):
+    """Search terms for one selected claim: who it is about, what it measures, when, and what it says."""
+    words = ' '.join(str(claim.get(k) or '') for k in ('entity', 'field', 'period', 'statement'))
+    words = ' '.join(re.sub(r'https?://\S+|\S+@\S+', ' ', words).replace('_', ' ').split())
+    return words if len(words) <= 160 else words[:160].rsplit(' ', 1)[0]
+
+
 class Run:
-    def __init__(self, j, update, cancel, process_hook, folder):
+    def __init__(self, j, update, cancel, process_hook, folder, claims=()):
         self.j = j
         self.update = update
         self.cancel = cancel
         self.process_hook = process_hook
         self.folder = folder
+        self.claims = claims
         self.grok_calls = 0
         self.free_calls = 0
         self.searches = 0
@@ -647,6 +657,11 @@ class Run:
         except EngineError:
             self.models = []
         scope = {k: self.j.get(k, '') for k in ('company', 'website', 'market', 'kind', 'research_brief')}
+        if self.claims:
+            scope['claims_to_check'] = [
+                {k: str(c[k])[:600] for k in ('entity', 'field', 'period', 'statement') if c.get(k)}
+                for c in self.claims
+            ]
         self.receipt(stage='Planning research')
         try:
             p = parse_json(
@@ -683,6 +698,8 @@ class Run:
         ]
         if brief:
             defaults.insert(1, subject + ' ' + brief[: max(0, 160 - len(subject))])
+        # A claim check searches for its claims first, whether or not Grok could plan.
+        defaults = [claim_query(c) for c in self.claims] + defaults
         qs = list(dict.fromkeys([q for q in qs + defaults if query_ok(q)]))[: self.j['search_cap']]
         if not qs:
             raise EngineError('No safe public search terms.')

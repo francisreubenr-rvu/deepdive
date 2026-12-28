@@ -77,7 +77,9 @@ class Tools(Server):
             'sources': [],
             'sections': [{'id': i, 'title': i, 'rows': []} for i in ('observed_assets', 'opportunities')],
         }
-        plan = strategy.combine(competitor, magnets, magnets_company='Example Research', magnets_domain='https://acme.com')
+        plan = strategy.combine(
+            competitor, magnets, magnets_company='Example Research', magnets_domain='https://acme.com'
+        )
         strategy.validate_strategy(plan)
         self.assertIn('Example Research', strategy.render_markdown(plan))
 

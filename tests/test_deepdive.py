@@ -1,8 +1,12 @@
-import sys, tempfile, pathlib, unittest, json, subprocess, time, urllib.request, urllib.error
+import os, sys, tempfile, pathlib, unittest, json, subprocess, time, urllib.request, urllib.error
+from unittest.mock import patch
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE / 'backend'))
 import deepdive_engine as d
+import director
+import director_discovery
+import retrieval
 
 
 class Policy(unittest.TestCase):
@@ -50,9 +54,37 @@ class Policy(unittest.TestCase):
             d.bind_sources({'evidence': [{'id': 'E9', 'url': 'https://example.com'}]}, {}, 'competitor', '2026-12-28')
 
     def test_key_protection(self):
-        for key in ['tvly-secret', 'xai-secret', 'sk-secret', 'Bearer abc']:
-            with self.assertRaises(ValueError):
-                d.safe_scope(key)
+        # Invented, in the shape of real ones. Built here so that no scanner takes them for live keys.
+        run = 'a1B2c3D4e5F6g7H8i9J0k1L2'
+        keys = ['tvly-dev-' + run, 'xai-' + run * 3, 'sk-' + run, 'sk-proj-' + run + '_' + run, 'ghp_' + run]
+        keys += ['Bearer ' + run, 'api_key=hunter2pass', 'API key: ' + run, run + run]
+        paths = [
+            d.safe_scope,
+            retrieval._query,
+            lambda v: director_discovery._public_label(v, 350),
+            lambda v: director.plan_research('Acme', 'https://acme.com', v),
+        ]
+        for key in keys:
+            self.assertFalse(d.query_ok('Acme ' + key), key)
+            for check in paths:
+                with self.subTest(key), self.assertRaises(ValueError):
+                    check('Acme ' + key)
+
+    def test_the_apps_own_keys_are_refused_in_any_shape(self):
+        with patch.dict(os.environ, {'TAVILY_API_KEY': 'short-word'}), self.assertRaises(ValueError):
+            d.safe_scope('Compare Acme short-word')
+
+    def test_names_that_look_like_key_prefixes_are_accepted(self):
+        names = ['SK-II', 'SK-Hynix', 'SK-On', 'sk-learn', 'Bearer Security', 'Bearer Brand Holdings', 'xAI-Grok 4']
+        names += ['API key: pricing', 'sk-hynix-hbm4-memory-roadmap-for-2027-and-beyond-analysis']
+        for name in names:
+            with self.subTest(name):
+                self.assertEqual(d.safe_scope(name), name)
+                self.assertTrue(d.query_ok(name + ' revenue'))
+                self.assertEqual(retrieval._query(name), name)
+                self.assertEqual(director_discovery._public_label(name, 100), name)
+                self.assertTrue(director.plan_research(name, 'https://acme.com', 'What is its revenue?'))
+        self.assertTrue(director_discovery._url('https://www.sk-ii.com/products/sk-ii/essence'))
 
     def test_caps(self):
         self.assertEqual(d.limits({})['grok_cap'], 4)

@@ -170,6 +170,33 @@ class GrokCalls(unittest.TestCase):
         self.assertEqual(connect.call_count, 2)
 
 
+class ClaimChecks(unittest.TestCase):
+    CLAIM = {'entity': 'Acme', 'field': 'run_rate', 'period': '2025', 'statement': '$12 million annualised'}
+
+    def plan(self, answer):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(d, 'binary', lambda: None),
+        ):
+            r, _ = run(folder, company='Acme', kind='verification')
+            r.claims, prompts = [self.CLAIM], []
+            r.grok = lambda prompt, *a: prompts.append(prompt) or answer
+            return r.plan(), prompts[0]
+
+    def test_the_planner_is_told_which_claims_to_look_for(self):
+        queries, prompt = self.plan('{"queries": ["Acme annual report 2025"]}')
+        self.assertIn('$12 million annualised', prompt)
+        self.assertEqual(queries[:2], ['Acme annual report 2025', 'Acme run rate 2025 $12 million annualised'])
+
+    def test_claims_are_searched_even_when_planning_fails(self):
+        self.assertEqual(self.plan('not json')[0][0], 'Acme run rate 2025 $12 million annualised')
+
+    def test_a_long_claim_becomes_a_short_search(self):
+        q = d.claim_query({**self.CLAIM, 'statement': 'word ' * 90 + 'see https://acme.com/x or a@acme.com'})
+        self.assertLessEqual(len(q), 160)
+        self.assertTrue(d.query_ok(q))
+
+
 class Repairs(unittest.TestCase):
     """A rejected answer goes to the next attempt together with what was wrong with it."""
 

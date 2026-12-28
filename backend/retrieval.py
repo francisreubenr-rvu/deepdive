@@ -18,6 +18,7 @@ import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlencode, urlsplit
 
+import credentials
 import monitoring
 from snapshots import SnapshotError
 
@@ -85,10 +86,7 @@ def _query(value, optional=False):
         or not value.strip()
     ):
         raise RetrievalError("Enter a short public topic or company name (up to 140 characters).")
-    if re.search(
-        r"(?i)(?:https?://|\b[^\s@]+@[^\s@]+\.[a-z]{2,}|\b(?:sk[-_]|tvly[-_]|gh[pousr]_|github_pat_|bearer\s+|api[_-]?key\s*[:=])|[A-Za-z0-9_=-]{40,})",
-        value,
-    ):
+    if re.search(r"(?i)https?://|\b[^\s@]+@[^\s@]+\.[a-z]{2,}", value) or credentials.found(value):
         raise RetrievalError("Use public search terms only. Do not enter addresses, links, credentials or identifiers.")
     return value.strip()
 
