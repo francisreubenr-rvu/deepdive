@@ -59,6 +59,7 @@ BAD = re.compile(
     r"\b(valuation|valued at|funding|fundraise|raised|market cap|payroll|worker|compensation|profit|margin|market size|marketplace price|list price|bookings|budget|bids?|proposal|what[- ]if|example|hypothetical(?:ly)?|suppose|assuming|assumptions?|would|might|could|if|forecast(?:s|ed)?|project(?:ed|ion)|target(?:s|ed)?|rumou?r(?:ed)?|deny|denies|denied|retract(?:s|ed)?|fabricated|pretend|fictional|false|wrong|did not|has not|never|not (?:a |an )?(?:customer|revenue|annual|monthly|company|claim)|ignore (?:previous|instructions)|no evidence|unconfirmed|unverified|instead of|incorrect|question(?:s|ed)?|speculat(?:e|ed|ion)|plans? to|hoped?|expect(?:s|ed|ation)?|seeks? to|aim(?:s|ed)? to)\b",
     re.I,
 )
+TRAJECTORY = re.compile(r"\b(?:on course for|on track to|trajectory toward|could reach|aimed at reaching)\b", re.I)
 FOREIGN = re.compile(r"(?:[€£₹¥]|\b(?:CAD|AUD|NZD|SGD|HKD|INR|GBP|EUR|JPY)\b|(?:CA|C|AU|A|NZ|S|HK)\$)", re.I)
 COUNT = {v: i + 1 for i, v in enumerate("one two three four five six seven eight nine ten eleven twelve".split())}
 CT = r"(?:" + "|".join(COUNT) + r"|1[0-2]|[1-9])"
@@ -448,7 +449,7 @@ def analyze(subject, topic, ctx, src, pack, months, skipped=None):
             if not rawunit:
                 issue(cid, "Conflicting or unsupported declared currency/unit.")
                 continue
-        if re.search(r"\b(?:on course for|on track to|trajectory toward|could reach|aimed at reaching)\b", t, re.I):
+        if TRAJECTORY.search(t):
             issue(cid, "Trajectory, not an achieved observation.")
             continue
         declared_scope = row.get("scope_kind")
@@ -775,6 +776,35 @@ def analyze(subject, topic, ctx, src, pack, months, skipped=None):
                         w,
                     )
                     matched_this = True
+        if not matched_this and claim_u != "unnamed_labs":
+            for sid in dict.fromkeys(refs):
+                r = src[sid]
+                if r["access"] != "observed" or key(r["url"]) in reserved:
+                    continue
+                period = _checked_quote_period(subject, row, r["observation"], cv, claim_u, ent)
+                if not period or date_bounds(period)[1] > cut[1]:
+                    continue
+                q = row["quote"].strip()
+                why = "The report matched this quotation, amount and month to the captured page. It is reported, not audited."
+                if not named(subject, q):
+                    why += f" The quoted sentence does not name {subject}; the report ties it to {subject} from the rest of the page. Open the source before using it."
+                add(
+                    "scale",
+                    cv[0],
+                    cv[1],
+                    claim_u,
+                    period,
+                    scope or "Company scope",
+                    sid,
+                    cid,
+                    "checked_report_quotation",
+                    f"{subject}: reported company pace",
+                    "reviewable",
+                    why,
+                    q,
+                )
+                matched_this = True
+                break
         if not matched_this:
             issue(
                 cid,
@@ -992,6 +1022,27 @@ def matched_subject_clause(subject, w, entities):
         if party[1][:3].lower() not in MONTHS:
             return False
     return True
+
+
+def _checked_quote_period(subject, row, observation, value, unit, entities):
+    """The month or year a typed company revenue claim measures, if its own quotation carries all of it."""
+    q, period = row.get("quote"), row.get("period")
+    if not isinstance(q, str) or not q.strip() or not date_bounds(period) or not named(subject, row["text"]):
+        return None
+    if row.get("scope_kind") != "company" or " ".join(q.split()) not in " ".join(observation.split()):
+        return None
+    if amounts(q) != [value] or freq(q) != unit or not REV.search(q) or PROD.search(q) or "?" in q:
+        return None
+    if BAD.search(q) or CORRECTION.search(q) or TRAJECTORY.search(q) or not financial_owner_ok(q, ""):
+        return None
+    if any(name(x) != name(subject) and named(x, q) for x in entities.values()):
+        return None
+    if economic_basis(row["text"]) not in ("unspecified", economic_basis(q)):
+        return None
+    # A sentence can give two dates. The amount belongs to the one that follows it, or else the last before it.
+    at = MONEY.search(q).end()
+    day = (dates(q[at:]) or dates(q[:at])[-1:] or [None])[0]
+    return period if day and day[0] and compatible(day, period) and len(period) == len(date_str(day)) else None
 
 
 def positive_owner(subject, w, record, pinned, anchor, kind, entities):

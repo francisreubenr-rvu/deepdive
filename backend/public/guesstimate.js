@@ -205,6 +205,7 @@ function gsProject(d, format, revision, topic, subject) {
       as_of: date(c.as_of),
     };
     if (!row.field || !row.text || !row.status) return;
+    if (typeof c.quote === 'string' && c.quote) row.quote = cut(c.quote, 700);
     for (const key of [
       'period',
       'unit',

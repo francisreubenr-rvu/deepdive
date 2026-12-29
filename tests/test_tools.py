@@ -15,6 +15,10 @@ SOURCE = {
     'observation': 'Acme reported revenue of $12 million in 2025.',
     'observed_at': '2026-12-01',
 }
+RELAYED = (
+    'In the earlier post, he said the then-unnamed data company had no revenue in November 2025 '
+    'and generated $80 million in monthly revenue in September 2026.'
+)
 
 
 class Tools(Server):
@@ -67,6 +71,59 @@ class Tools(Server):
         r = self.api('/api/guesstimate/run', body)
         self.assertEqual((r['scenario']['unit'], r['scenario']['lab_pool']), ('planning units', 25))
         self.assertEqual([x['id'] for x in r['records']], ['E1'])
+
+    def relayed(self, quote=RELAYED, **claim):
+        """The one-click scale Guesstimate offers for a checked revenue statement, and why others were refused."""
+        row = {'id': 'commercial-0-C1', 'entity_id': 'report-entity-0', 'field': 'revenue', 'source_ids': ['E1']}
+        row |= {'status': 'source_observation', 'scope': 'Acme company-wide revenue', 'as_of': '2026-12-28'}
+        row |= {'text': 'An investor claimed that Acme generated $80 million in monthly revenue in September 2026.'}
+        row |= {'period': '2026-09', 'period_kind': 'historical_month', 'scope_kind': 'company', 'unit': 'USD/month'}
+        entities = [{'id': 'report-entity-0', 'name': 'Acme'}, {'id': 'report-entity-1', 'name': 'Globex'}]
+        context = {'format': 'ordinary', 'subject': 'Acme', 'as_of': '2026-12-28', 'entities': entities}
+        context['claims'] = [{**row, 'quote': quote, **claim}]
+        source = {**SOURCE, 'published_at': None, 'observation': 'Acme sells data. … ' + (quote or RELAYED)}
+        body = {'topic': 'Acme', 'subject': 'Acme', 'settings': {}, 'records': [source], 'report_context': context}
+        return body, self.api('/api/guesstimate/run', body)['mapping']
+
+    def test_guesstimate_offers_a_checked_revenue_figure_whose_sentence_does_not_name_the_company(self):
+        body, mapping = self.relayed()
+        self.assertEqual(len(mapping['candidates']), 1, mapping['excluded'])
+        found = mapping['candidates'][0]
+        self.assertEqual(
+            (found['low'], found['high'], found['unit'], found['period'], found['eligibility']),
+            (80_000_000, 80_000_000, 'USD/month', '2026-09', 'reviewable'),
+        )
+        self.assertIn('does not name Acme', found['reason'])
+        self.assertEqual(found['preview']['company_pool_range'], [960_000_000, 960_000_000])
+        # It is offered, never applied until the reader accepts it.
+        self.assertIsNone(mapping['applied']['scale_id'])
+        body['mapping_selection'] = {'context_digest': mapping['context_digest'], 'acknowledge_scope': True}
+        body['mapping_selection']['scale_id'] = mapping['recommendation']['scale_id']
+        used = self.api('/api/guesstimate/run', body)
+        self.assertEqual(used['mapping']['applied']['scale_id'], found['id'])
+
+    def test_guesstimate_refuses_a_revenue_figure_the_quotation_does_not_carry(self):
+        refused = {
+            'no quotation': {'quote': None},
+            'not on the page': {'quote': RELAYED, 'swap': 'Acme sells data.'},
+            'another amount': {'quote': RELAYED.replace('$80', '$90')},
+            'the date of the other figure': {'period': '2025-11'},
+            'no month given': {'period': 'unknown'},
+            'no frequency': {'quote': RELAYED.replace('monthly ', '')},
+            'another company': {'quote': RELAYED.replace('the then-unnamed data company', 'Globex')},
+            'a customer of it': {'quote': RELAYED.replace('the then-unnamed data company', "a customer's business")},
+            'a forecast': {'quote': RELAYED.replace('generated', 'was on track to reach')},
+            'a denial': {'quote': RELAYED.replace('generated', 'never generated')},
+            'a product': {'scope_kind': 'product_line'},
+        }
+        for why, change in refused.items():
+            with self.subTest(why):
+                page = change.pop('swap', None)
+                body, mapping = self.relayed(**change)
+                if page:
+                    body['records'][0]['observation'] = page
+                    mapping = self.api('/api/guesstimate/run', body)['mapping']
+                self.assertEqual(mapping['candidates'], [])
 
     def test_a_report_exports_in_every_format(self):
         run = '/api/runs/' + self.report['id']
