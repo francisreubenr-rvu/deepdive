@@ -1,0 +1,13 @@
+# Only the interface is formatted. HTML is left alone because its whitespace can show.
+*
+!backend/
+backend/*
+!backend/public/
+!backend/public/*.js
+!backend/public/*.css
+!tests/
+tests/*
+!tests/*.mjs
+!qa/
+qa/*
+!qa/*.mjs

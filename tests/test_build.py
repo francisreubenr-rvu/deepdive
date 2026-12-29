@@ -1,5 +1,7 @@
 """Build tooling that can be checked without a Mac: every mode has its script, and each script refuses bad input."""
+
 import hashlib, os, pathlib, re, shutil, stat, subprocess, sys, tempfile, unittest, zipfile
+
 BASE = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE / 'native'))
 BUILD = (BASE / 'build_native.sh').read_text()
@@ -27,9 +29,7 @@ class BuildModes(unittest.TestCase):
         smoke = app.split('func smokeSettings()')[1].split('func fixtureClick(')[0]
         window = app.split('@objc func openSettings()')[1].split('@objc func saveSettings()')[0]
         for field in set(re.findall(r'=(prefs(?!Window)\w+)', smoke)):
-            self.assertIn(field + '=', window, field + ' is never created by the Settings window')
-        titles = re.search(r'addItems\(withTitles:\[(.*?)\]\)', window)[1].count('"') // 2
-        self.assertTrue(all(int(i) < titles for i in re.findall(r'selectItem\(at:(\d+)\)', smoke)))
+            self.assertRegex(window, field + r'(\[kind\])?=', field + ' is never created by the Settings window')
         self.assertNotIn('codex', smoke)
 
     def test_opencode_keeps_its_publisher_signature(self):
@@ -41,8 +41,9 @@ class BuildModes(unittest.TestCase):
 class PinnedOpenCode(unittest.TestCase):
     def setUp(self):
         import bundle_opencode
+
         self.m = bundle_opencode
-        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.dir = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.dir)
         self.lock = self.archive(b'binary')
 
@@ -52,8 +53,20 @@ class PinnedOpenCode(unittest.TestCase):
         with zipfile.ZipFile(path, 'w') as z:
             z.writestr('opencode', body)
         raw = path.read_bytes()
-        return {'source': 'https://github.com/x/y/releases/tag/v9.9.9', 'version': '9.9.9', 'team_id': 'T', 'architectures': {'arm64': {
-            'asset': 'a.zip', 'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest(), 'binary_size': len(body), 'binary_sha256': hashlib.sha256(body).hexdigest()}}}
+        return {
+            'source': 'https://github.com/x/y/releases/tag/v9.9.9',
+            'version': '9.9.9',
+            'team_id': 'T',
+            'architectures': {
+                'arm64': {
+                    'asset': 'a.zip',
+                    'size': len(raw),
+                    'sha256': hashlib.sha256(raw).hexdigest(),
+                    'binary_size': len(body),
+                    'binary_sha256': hashlib.sha256(body).hexdigest(),
+                }
+            },
+        }
 
     def test_a_verified_archive_is_staged_with_its_license(self):
         out = self.dir / 'out'
@@ -80,8 +93,9 @@ class PinnedOpenCode(unittest.TestCase):
 class PublicAudit(unittest.TestCase):
     def setUp(self):
         import distribution_asset_audit
+
         self.audit = distribution_asset_audit.audit
-        self.root = pathlib.Path(tempfile.mkdtemp())
+        self.root = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root)
         for part in ('backend', 'native', 'licenses'):
             shutil.copytree(BASE / part, self.root / part, ignore=shutil.ignore_patterns('__pycache__'))
@@ -106,7 +120,10 @@ class PublicAudit(unittest.TestCase):
 
     def test_it_finds_an_incomplete_bundle(self):
         (self.root / 'backend/extra_module.py').write_text('X=1\n')
-        self.assertIn('extra_module.py, which is not in the bundle list', self.change('backend/server.py', '\nimport extra_module\n'))
+        self.assertIn(
+            'extra_module.py, which is not in the bundle list',
+            self.change('backend/server.py', '\nimport extra_module\n'),
+        )
         (self.root / 'backend/factcheck.py').unlink()
         self.assertIn('Missing or linked bundle input: factcheck.py', self.audit(self.root))
 
@@ -120,10 +137,11 @@ class PublicAudit(unittest.TestCase):
 
 class NotarizationCheck(unittest.TestCase):
     """Runs the real script against stand-ins for Apple's tools."""
+
     GOOD = 'CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1\nAuthority=Developer ID Application: A (T)\nTimestamp=1 Jan 2027'
 
     def check(self, info=GOOD, stapled=False, entitlements=''):
-        root = pathlib.Path(tempfile.mkdtemp())
+        root = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, root)
         app, tools = root / 'A.app/Contents/MacOS', root / 'tools'
         app.mkdir(parents=True)
@@ -131,15 +149,28 @@ class NotarizationCheck(unittest.TestCase):
         (app / 'A').write_text('x')
         (root / 'A.dmg').write_text('x')
         log = root / 'log'
+
         def tool(name, body):
             (tools / name).write_text('#!/bin/bash\necho "' + name + ' $*" >> "' + str(log) + '"\n' + body + '\n')
             (tools / name).chmod(0o755)
-        tool('codesign', 'case "$*" in *--entitlements*) echo \'' + entitlements + '\';; *--verbose=4*) cat <<\'EOF\' >&2\n' + info + '\nEOF\n;; esac')
+
+        tool(
+            'codesign',
+            'case "$*" in *--entitlements*) echo \''
+            + entitlements
+            + '\';; *--verbose=4*) cat <<\'EOF\' >&2\n'
+            + info
+            + '\nEOF\n;; esac',
+        )
         tool('file', 'echo Mach-O 64-bit executable arm64')
         tool('xcrun', 'exit ' + ('0' if stapled else '65'))
         tool('spctl', 'exit ' + ('0' if stapled else '3'))
-        r = subprocess.run(['bash', str(BASE / 'native/notarization_check.sh'), str(root / 'A.app'), str(root / 'A.dmg')], capture_output=True, text=True,
-                           env={**os.environ, 'PATH': str(tools) + ':' + os.environ['PATH']})
+        r = subprocess.run(
+            ['bash', str(BASE / 'native/notarization_check.sh'), str(root / 'A.app'), str(root / 'A.dmg')],
+            capture_output=True,
+            text=True,
+            env={**os.environ, 'PATH': str(tools) + ':' + os.environ['PATH']},
+        )
         self.assertNotIn('notarytool', log.read_text())  # it only tells the person how to submit
         return r
 
@@ -150,8 +181,11 @@ class NotarizationCheck(unittest.TestCase):
         self.assertEqual(self.check(stapled=True).returncode, 0)
 
     def test_a_local_signature_is_not_ready(self):
-        for info, words in ((self.GOOD.replace('Developer ID Application', 'Apple Development'), 'Developer ID'), (self.GOOD.replace('Timestamp=', 'Signed Time='), 'timestamp'),
-                            (self.GOOD.replace('0x10000(runtime)', '0x0(none)'), 'hardened runtime')):
+        for info, words in (
+            (self.GOOD.replace('Developer ID Application', 'Apple Development'), 'Developer ID'),
+            (self.GOOD.replace('Timestamp=', 'Signed Time='), 'timestamp'),
+            (self.GOOD.replace('0x10000(runtime)', '0x0(none)'), 'hardened runtime'),
+        ):
             r = self.check(info, stapled=True)
             self.assertEqual(r.returncode, 1)
             self.assertIn(words, r.stderr)

@@ -1,0 +1,26 @@
+name: Mac app
+
+# Runs only when the native code changes, because macOS minutes cost more than Linux ones.
+on:
+  pull_request:
+    paths: ["native/**", "build_native.sh", ".github/workflows/mac.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: The app compiles, as released and as smoke-tested
+        run: |
+          for flags in "" "-D FIELDWORK_SMOKE"; do
+            xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 $flags native/App.swift
+          done
+          xcrun swiftc -typecheck -swift-version 5 native/Icon.swift

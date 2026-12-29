@@ -1,4 +1,5 @@
 """DeepDive opt-in public-source monitors. Never execute page contents or revise report claims."""
+
 import hashlib
 import http.client
 import ipaddress
@@ -20,9 +21,12 @@ from pathlib import Path
 from urllib.parse import quote, unquote, unquote_plus, urljoin, urlsplit, urlunsplit
 
 BOT = "DeepDiveMonitor"
-BODY_LIMIT, ROBOTS_LIMIT = 768 * 1024, 128 * 1024
-PUBLIC_FIELDS = ("id url label interval_hours state last_checked_at last_success_at next_due_at "
-                 "changed_at previous_success_at excerpt previous_excerpt change_summary error").split()
+# Company home pages of 1 to 2 MB are common.
+BODY_LIMIT, ROBOTS_LIMIT = 3 * 1024 * 1024, 128 * 1024
+PUBLIC_FIELDS = (
+    "id url label interval_hours state last_checked_at last_success_at next_due_at "
+    "changed_at previous_success_at excerpt previous_excerpt change_summary error"
+).split()
 
 
 class MonitorError(ValueError):
@@ -38,19 +42,29 @@ def _public(address):
         return False
     if ip.version == 6:
         # Reject transition/address-translation ranges, including well-known NAT64 prefixes.
-        return not (ip.ipv4_mapped or ip.sixtofour or ip.teredo or ip in ipaddress.ip_network("64:ff9b::/96")
-                    or ip in ipaddress.ip_network("64:ff9b:1::/48"))
+        return not (
+            ip.ipv4_mapped
+            or ip.sixtofour
+            or ip.teredo
+            or ip in ipaddress.ip_network("64:ff9b::/96")
+            or ip in ipaddress.ip_network("64:ff9b:1::/48")
+        )
     # Also force conservative handling on Python versions with older IANA snapshots.
-    return not any(ip in ipaddress.ip_network(net) for net in
-                   ("192.0.0.0/24", "192.88.99.0/24", "198.18.0.0/15", "100.64.0.0/10"))
+    return not any(
+        ip in ipaddress.ip_network(net) for net in ("192.0.0.0/24", "192.88.99.0/24", "198.18.0.0/15", "100.64.0.0/10")
+    )
 
 
 # Query parameters that only record where a click came from. They are dropped.
-_TRACKING = re.compile(r"(?i)utm_.*|(?:fb|g|d|y|tt|tw|msclk)clid|msclkid|gbraid|wbraid|igshid|igsh|mc_[ce]id|_hs(?:enc|mi)|"
-                       r"srsltid|li_fat_id|ref_src|vero_id|mkt_tok|_ga|_gl")
+_TRACKING = re.compile(
+    r"(?i)utm_.*|(?:fb|g|d|y|tt|tw|msclk)clid|msclkid|gbraid|wbraid|igshid|igsh|mc_[ce]id|_hs(?:enc|mi)|"
+    r"srsltid|li_fat_id|ref_src|vero_id|mkt_tok|_ga|_gl"
+)
 # Parameters that can carry access to an account or perform an action. Such a link is never opened.
-_PRIVATE = re.compile(r"(?i).*(?:token|secret|passw|signature|session|credential|jwt|api[-_]?key|unsubscribe|logout|"
-                      r"add[-_]?to[-_]?cart).*|x-(?:amz|goog)-.*|(?:key|sig|auth|sid|code|otp|pwd|hash|nonce|invite|e?mail|action|do|cmd)")
+_PRIVATE = re.compile(
+    r"(?i).*(?:token|secret|passw|signature|session|credential|jwt|api[-_]?key|unsubscribe|logout|"
+    r"add[-_]?to[-_]?cart).*|x-(?:amz|goog)-.*|(?:key|sig|auth|sid|code|otp|pwd|hash|nonce|invite|e?mail|action|do|cmd)"
+)
 
 
 def _query(raw):
@@ -62,7 +76,9 @@ def _query(raw):
         if not part or _TRACKING.fullmatch(name):
             continue
         if _PRIVATE.fullmatch(name) or re.search(r"[A-Za-z0-9+=]{32,}|[^\s@]+@[^\s@]+\.[a-z]", value):
-            raise MonitorError("This link carries what looks like a private key or account detail, so it is not opened.")
+            raise MonitorError(
+                "This link carries what looks like a private key or account detail, so it is not opened."
+            )
         kept.append(quote(part, safe="/:@-._~!$'()*+,;=%?"))
     if len(kept) > 12 or sum(map(len, kept)) > 600:
         raise MonitorError("This link has too many parameters to be a stable public page.")
@@ -75,8 +91,13 @@ def page_url(raw):
 
 
 def _url(raw, query=False):
-    if (not isinstance(raw, str) or not raw or len(raw) > 2048 or
-            any(ord(c) <= 32 or ord(c) == 127 for c in raw) or "\\" in raw):
+    if (
+        not isinstance(raw, str)
+        or not raw
+        or len(raw) > 2048
+        or any(ord(c) <= 32 or ord(c) == 127 for c in raw)
+        or "\\" in raw
+    ):
         raise MonitorError("Enter a canonical public HTTPS page URL.")
     try:
         p = urlsplit(raw)
@@ -84,8 +105,16 @@ def _url(raw, query=False):
         port = p.port
     except (UnicodeError, ValueError):
         raise MonitorError("Invalid HTTPS page URL.") from None
-    if (p.scheme != "https" or not host or p.username is not None or p.password is not None
-            or port not in (None, 443) or "%" in host or p.query and not query):
+    if (
+        p.scheme != "https"
+        or not host
+        or p.username is not None
+        or p.password is not None
+        or port not in (None, 443)
+        or "%" in host
+        or p.query
+        and not query
+    ):
         raise MonitorError("Use a public HTTPS URL without credentials, query parameters or a custom port.")
     try:
         ip = ipaddress.ip_address(host)
@@ -97,10 +126,13 @@ def _url(raw, query=False):
         authority = "[" + host + "]" if ip.version == 6 else host
     else:
         parts = host.split(".")
-        if (len(parts) < 2 or len(host) > 253 or not all(
-                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", s) for s in parts)
-                or parts[-1] in {"local", "localhost", "internal", "test", "onion", "arpa", "invalid"}
-                or re.fullmatch(r"[\d.]+", host)):
+        if (
+            len(parts) < 2
+            or len(host) > 253
+            or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", s) for s in parts)
+            or parts[-1] in {"local", "localhost", "internal", "test", "onion", "arpa", "invalid"}
+            or re.fullmatch(r"[\d.]+", host)
+        ):
             raise MonitorError("Use a public site hostname.")
         authority = host
     return urlunsplit(("https", authority, quote(p.path or "/", safe="/:@-._~!$&'()*+,;=%"), _query(p.query), ""))
@@ -114,6 +146,7 @@ def _resolve(host, deadline):
     if not _DNS_SLOTS.acquire(blocking=False):
         raise MonitorError("DNS is busy; try again later.")
     done, result = threading.Event(), []
+
     def lookup():
         try:
             result.extend(socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP))
@@ -122,11 +155,11 @@ def _resolve(host, deadline):
         finally:
             _DNS_SLOTS.release()
             done.set()
+
     threading.Thread(target=lookup, daemon=True).start()
-    if not done.wait(max(0, min(4, deadline-time.monotonic()))) or not result:
+    if not done.wait(max(0, min(4, deadline - time.monotonic()))) or not result:
         raise MonitorError("Public hostname lookup failed or timed out.")
-    if any(family not in (socket.AF_INET, socket.AF_INET6) or not _public(addr[0])
-           for family, _, _, _, addr in result):
+    if any(family not in (socket.AF_INET, socket.AF_INET6) or not _public(addr[0]) for family, _, _, _, addr in result):
         raise MonitorError("The hostname resolves to a private or special address.")
     return result
 
@@ -168,19 +201,28 @@ def _read(url, limit, deadline):
     with closing(_PinnedHTTPS(p.hostname, records[0], deadline)) as conn:
         conn.connect()
         sock = conn.sock
+
         # Hard wall-clock deadline also ends slow-drip status lines/headers/body reads.
         def expire():
             try:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-        timer = threading.Timer(max(0.001, deadline-time.monotonic()), expire)
+
+        timer = threading.Timer(max(0.001, deadline - time.monotonic()), expire)
         timer.daemon = True
         timer.start()
         try:
-            conn.request("GET", _target(p), headers={"User-Agent": BOT + "/1.0",
-                         "Accept": "text/html,text/plain,application/xhtml+xml", "Accept-Encoding": "identity",
-                         "Connection": "close"})
+            conn.request(
+                "GET",
+                _target(p),
+                headers={
+                    "User-Agent": BOT + "/1.0",
+                    "Accept": "text/html,text/plain,application/xhtml+xml",
+                    "Accept-Encoding": "identity",
+                    "Connection": "close",
+                },
+            )
             with conn.getresponse() as response:
                 headers, code = response.headers, response.status
                 if code != 200:
@@ -191,10 +233,10 @@ def _read(url, limit, deadline):
                     raise MonitorError("Only public HTML or plain-text pages are supported.")
                 length = headers.get("Content-Length")
                 if length is not None and (not length.isdecimal() or len(length) > 12 or int(length) > limit):
-                    raise MonitorError("Page exceeds the monitor size limit.")
+                    raise MonitorError("The page is larger than DeepDive opens (3 MB).")
                 body = response.read(limit + 1)
                 if len(body) > limit:
-                    raise MonitorError("Page exceeds the monitor size limit.")
+                    raise MonitorError("The page is larger than DeepDive opens (3 MB).")
                 return code, headers, body
         finally:
             timer.cancel()
@@ -217,7 +259,7 @@ def _matches(rule, path):
             return False
         pos = at + len(part)
     tail = parts[-1]
-    return (len(path)-len(tail) >= pos and path.endswith(tail)) if anchored else tail in path[pos:]
+    return (len(path) - len(tail) >= pos and path.endswith(tail)) if anchored else tail in path[pos:]
 
 
 def _robots_policy(body, path):
@@ -252,7 +294,9 @@ def _pause(key, value):
     """Seconds between visits for "Crawl-delay: 5" or "Request-rate: 1/10m". Unreadable limits are infinite."""
     if value in ("", "0"):
         return 0.0
-    m = re.match(r"(\d{1,6}(?:\.\d{1,6})?)\s*$" if key == "crawl-delay" else r"(\d{1,6})/(\d{1,6})([smh]?)(?:\s|$)", value)
+    m = re.match(
+        r"(\d{1,6}(?:\.\d{1,6})?)\s*$" if key == "crawl-delay" else r"(\d{1,6})/(\d{1,6})([smh]?)(?:\s|$)", value
+    )
     if not m:
         return math.inf
     if key == "crawl-delay":
@@ -303,7 +347,7 @@ def _robots_file(host, deadline):
 
 def fetch_public(url, clean=page_url):
     """Read one public page with every guard applied. Returns (final address, headers, body)."""
-    deadline, seen, robots = time.monotonic()+14, set(), {}
+    deadline, seen, robots = time.monotonic() + 14, set(), {}
     url = clean(url)
     for _ in range(4):
         if url in seen:
@@ -336,21 +380,36 @@ class OpenTags:
     rules closely enough that one unclosed <li> in a menu cannot hide the rest of the page,
     and one stray </div> cannot reveal text inside a hidden block.
     """
+
     void = set("area base br col embed hr img input link meta param source track wbr".split())
     _cells = {"td", "th"}
     _rows = _cells | {"tr"}
     _table = _rows | {"tbody", "thead", "tfoot", "caption", "colgroup"}
-    _block = set("""address article aside blockquote body button center dd details dialog dir div dl dt fieldset figcaption
+    _block = (
+        set(
+            """address article aside blockquote body button center dd details dialog dir div dl dt fieldset figcaption
         figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup html iframe li main menu nav noscript object ol
-        optgroup option p pre script search section select style summary svg table template textarea title ul canvas""".split()) | _table
-    _ends_p = _block - _table - set("body button head html iframe noscript object optgroup option script select style svg canvas template textarea title".split()) | {"hr"}
+        optgroup option p pre script search section select style summary svg table template textarea title ul canvas""".split()
+        )
+        | _table
+    )
+    _ends_p = _block - _table - set(
+        "body button head html iframe noscript object optgroup option script select style svg canvas template textarea title".split()
+    ) | {"hr"}
     _in_head = set("base basefont bgsound link meta title noscript noframes style script template head html".split())
     _walls = {"table", "template", "td", "th", "caption", "object"}
     # A new one of these ends an open one on the left, up to the nearest element on the right.
-    _siblings = {"li": ({"li"}, {"ul", "ol", "menu", "dir"}), "dd": ({"dd", "dt"}, {"dl"}), "dt": ({"dd", "dt"}, {"dl"}),
-                 "option": ({"option"}, {"select", "optgroup"}), "optgroup": ({"option", "optgroup"}, {"select"}),
-                 "td": (_cells, {"tr"}), "th": (_cells, {"tr"}), "tr": (_rows | {"caption", "colgroup"}, {"table"}),
-                 **dict.fromkeys(("tbody", "thead", "tfoot", "caption", "colgroup"), (_table, {"table"}))}
+    _siblings = {
+        "li": ({"li"}, {"ul", "ol", "menu", "dir"}),
+        "dd": ({"dd", "dt"}, {"dl"}),
+        "dt": ({"dd", "dt"}, {"dl"}),
+        "option": ({"option"}, {"select", "optgroup"}),
+        "optgroup": ({"option", "optgroup"}, {"select"}),
+        "td": (_cells, {"tr"}),
+        "th": (_cells, {"tr"}),
+        "tr": (_rows | {"caption", "colgroup"}, {"table"}),
+        **dict.fromkeys(("tbody", "thead", "tfoot", "caption", "colgroup"), (_table, {"table"})),
+    }
     LIMIT = 256  # as in browsers, deeper elements are kept but not nested further
 
     def __init__(self):
@@ -398,8 +457,15 @@ class OpenTags:
     def close(self, tag):
         if not self.count[tag] or tag in ("body", "html"):
             return
-        walls = ({"table", "template"} if tag in self._table | {"table"} else
-                 self._walls | {"ul", "ol"} if tag == "li" else self._walls if tag in self._block else self._block)
+        walls = (
+            {"table", "template"}
+            if tag in self._table | {"table"}
+            else self._walls | {"ul", "ol"}
+            if tag == "li"
+            else self._walls
+            if tag in self._block
+            else self._block
+        )
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
                 return self._cut(i)
@@ -410,13 +476,32 @@ class OpenTags:
 def hides(attrs):
     """The author marked this element as not shown."""
     style = re.sub(r"\s+", "", (attrs.get("style") or "").lower())
-    return ("hidden" in attrs or (attrs.get("aria-hidden") or "").lower() == "true"
-            or "display:none" in style or "visibility:hidden" in style)
+    return (
+        "hidden" in attrs
+        or (attrs.get("aria-hidden") or "").lower() == "true"
+        or "display:none" in style
+        or "visibility:hidden" in style
+    )
 
 
 class _Visible(HTMLParser):
-    skip = {"head","script","style","svg","canvas","iframe","noscript","template","nav","header","footer","select","textarea"}
+    skip = {
+        "head",
+        "script",
+        "style",
+        "svg",
+        "canvas",
+        "iframe",
+        "noscript",
+        "template",
+        "nav",
+        "header",
+        "footer",
+        "select",
+        "textarea",
+    }
     void = OpenTags.void
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.tags = OpenTags()
@@ -473,7 +558,7 @@ def _snapshot(text):
         raise MonitorError("No readable public text was found.")
     size = len(clean)
     # Keep at most 480 characters, sampled near beginning, middle and end.
-    sample = clean if size <= 480 else " … ".join((clean[:154], clean[size//2-77:size//2+77], clean[-154:]))
+    sample = clean if size <= 480 else " … ".join((clean[:154], clean[size // 2 - 77 : size // 2 + 77], clean[-154:]))
     return hashlib.sha256(clean.encode("utf-8")).hexdigest(), len(clean.split()), sample
 
 
@@ -490,6 +575,7 @@ class MonitorStore:
               previous_excerpt TEXT NOT NULL DEFAULT '',change_summary TEXT NOT NULL DEFAULT '',
               error TEXT, fingerprint TEXT,words INTEGER,lease TEXT,lease_until TEXT,last_delta TEXT)""")
             from change_reports import install_archive
+
             install_archive(db)
 
     def _db(self):
@@ -499,8 +585,11 @@ class MonitorStore:
 
     @staticmethod
     def _view(row):
-        return {**{k:row[k] for k in PUBLIC_FIELDS}, "enabled": True,
-                "last_delta": json.loads(row["last_delta"]) if row["last_delta"] else None}
+        return {
+            **{k: row[k] for k in PUBLIC_FIELDS},
+            "enabled": True,
+            "last_delta": json.loads(row["last_delta"]) if row["last_delta"] else None,
+        }
 
     def list(self):
         with closing(self._db()) as db:
@@ -510,16 +599,18 @@ class MonitorStore:
         url = page_url(url)
         if type(interval_hours) is not int or not (24 <= interval_hours <= 8760):
             raise ValueError("Check interval must be a whole number between 24 and 8760 hours.")
-        if not isinstance(label,str) or len(label)>160:
+        if not isinstance(label, str) or len(label) > 160:
             raise ValueError("Use a label of at most 160 characters.")
         mid = uuid.uuid4().hex
         with closing(self._db()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT count(*) FROM monitors").fetchone()[0]>=100:
+            if db.execute("SELECT count(*) FROM monitors").fetchone()[0] >= 100:
                 raise ValueError("At most 100 sources can be monitored.")
             try:
-                db.execute("INSERT INTO monitors(id,url,label,interval_hours,state,next_due_at) VALUES(?,?,?,?,?,?)",
-                           (mid,url,label.strip(),interval_hours,"pending",_stamp(_now())))
+                db.execute(
+                    "INSERT INTO monitors(id,url,label,interval_hours,state,next_due_at) VALUES(?,?,?,?,?,?)",
+                    (mid, url, label.strip(), interval_hours, "pending", _stamp(_now())),
+                )
             except sqlite3.IntegrityError:
                 raise ValueError("This page is already monitored.") from None
             return self._view(db.execute("SELECT * FROM monitors WHERE id=?", (mid,)).fetchone())
@@ -528,7 +619,7 @@ class MonitorStore:
         with closing(self._db()) as db, db:
             if not db.execute("DELETE FROM monitors WHERE id=?", (mid,)).rowcount:
                 raise KeyError(mid)
-        return {"id":mid,"removed":True}
+        return {"id": mid, "removed": True}
 
     def check(self, mid, fetcher=None):
         return self._check(mid, fetcher, due_only=False)
@@ -544,38 +635,63 @@ class MonitorStore:
             if due_only and row["next_due_at"] > _stamp(before):
                 return None
             if row["lease_until"] and row["lease_until"] > _stamp(before):
-                if due_only: return None
+                if due_only:
+                    return None
                 raise ValueError("A check is already running for this source.")
-            db.execute("UPDATE monitors SET lease=?,lease_until=? WHERE id=?",
-                       (lease,_stamp(before+timedelta(seconds=90)),mid))
+            db.execute(
+                "UPDATE monitors SET lease=?,lease_until=? WHERE id=?",
+                (lease, _stamp(before + timedelta(seconds=90)), mid),
+            )
         try:
             fetched = (fetcher or fetch_public_text)(row["url"])
             digest, count, excerpt = _snapshot(fetched)
             error = None
         except Exception as exc:
-            error = str(exc) if isinstance(exc, MonitorError) else "Public source check failed. Previous evidence is unchanged."
+            error = (
+                str(exc)
+                if isinstance(exc, MonitorError)
+                else "Public source check failed. Previous evidence is unchanged."
+            )
         after = _now()
         at = _stamp(after)
-        fields = dict(lease=None,lease_until=None,last_checked_at=at,
-                      next_due_at=_stamp(after + timedelta(hours=row["interval_hours"])),error=error)
+        fields = dict(
+            lease=None,
+            lease_until=None,
+            last_checked_at=at,
+            next_due_at=_stamp(after + timedelta(hours=row["interval_hours"])),
+            error=error,
+        )
         if error:
-            fields.update(state="error",change_summary="Could not check this source; no change was recorded.")
+            fields.update(state="error", change_summary="Could not check this source; no change was recorded.")
         else:
-            fields.update(last_success_at=at,excerpt=excerpt,words=count,fingerprint=digest)
+            fields.update(last_success_at=at, excerpt=excerpt, words=count, fingerprint=digest)
             if row["fingerprint"] is None:
-                fields.update(state="baseline",change_summary="First snapshot saved. No change has been observed yet.")
+                fields.update(state="baseline", change_summary="First snapshot saved. No change has been observed yet.")
             elif row["fingerprint"] == digest:
-                fields.update(state="unchanged",change_summary="Readable page text is unchanged.")
+                fields.update(state="unchanged", change_summary="Readable page text is unchanged.")
             else:
                 summary = "Readable text changed (%d → %d words). " % (row["words"], count)
-                summary += ("Compare the before and after excerpts." if excerpt!=row["excerpt"]
-                            else "The edit is outside the retained excerpts.")
-                delta = dict(from_at=row["last_success_at"],to_at=at,before=row["excerpt"],after=excerpt,summary=summary)
-                fields.update(state="changed",changed_at=at,previous_success_at=row["last_success_at"],
-                              previous_excerpt=row["excerpt"],change_summary=summary,last_delta=json.dumps(delta))
+                summary += (
+                    "Compare the before and after excerpts."
+                    if excerpt != row["excerpt"]
+                    else "The edit is outside the retained excerpts."
+                )
+                delta = dict(
+                    from_at=row["last_success_at"], to_at=at, before=row["excerpt"], after=excerpt, summary=summary
+                )
+                fields.update(
+                    state="changed",
+                    changed_at=at,
+                    previous_success_at=row["last_success_at"],
+                    previous_excerpt=row["excerpt"],
+                    change_summary=summary,
+                    last_delta=json.dumps(delta),
+                )
         with closing(self._db()) as db, db:
-            changed = db.execute("UPDATE monitors SET "+",".join(k+"=?" for k in fields)+" WHERE id=? AND lease=?",
-                                 (*fields.values(),mid,lease)).rowcount
+            changed = db.execute(
+                "UPDATE monitors SET " + ",".join(k + "=?" for k in fields) + " WHERE id=? AND lease=?",
+                (*fields.values(), mid, lease),
+            ).rowcount
             if not changed:
                 raise KeyError(mid)
             return self._view(db.execute("SELECT * FROM monitors WHERE id=?", (mid,)).fetchone())
@@ -585,13 +701,20 @@ class MonitorStore:
             raise ValueError("Check at most ten due sources in one pass.")
         now = _stamp(_now())
         with closing(self._db()) as db:
-            ids = [r[0] for r in db.execute("SELECT id FROM monitors WHERE next_due_at<=? AND "
-                "(lease_until IS NULL OR lease_until<=?) ORDER BY next_due_at,id LIMIT ?", (now,now,max_checks))]
+            ids = [
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM monitors WHERE next_due_at<=? AND "
+                    "(lease_until IS NULL OR lease_until<=?) ORDER BY next_due_at,id LIMIT ?",
+                    (now, now, max_checks),
+                )
+            ]
         results = []
         for mid in ids:
             try:
-                updated = self._check(mid,fetcher,due_only=True)
+                updated = self._check(mid, fetcher, due_only=True)
             except KeyError:
                 continue
-            if updated: results.append(updated)
+            if updated:
+                results.append(updated)
         return results

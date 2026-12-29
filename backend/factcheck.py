@@ -8,6 +8,8 @@ the reason. The reason never repeats the unsupported value, so it cannot reach a
 This compares text. It cannot tell whether the page itself is right, or whether a quotation
 was read in the sense its author meant, so people still need to open the source.
 """
+
+import datetime as dt
 import re
 import unicodedata
 from decimal import Decimal
@@ -24,39 +26,91 @@ SUBJECT = {
     "headcount": r"employ\w*|people|persons?|staff|team|headcount|workforce|workers?|fte|colleagues?",
     "established": r"found(?:ed|ing|er|ers)|establish\w*|incorporat\w*|since|start(?:ed|ing)?|launch\w*|began|begun|creat\w*|form(?:ed|ation)|est|born|inception|opened",
     "founder_bio": r"(?:co-?)?found\w*|ceo|chief|start(?:ed|ing)?|creat\w*|led",
-    "users_reach": r"users?|customers?|clients?|members?|subscribers?|patients?|downloads?|visitors?|installs?|installations?|accounts?|merchants?|brands?|businesses|companies|people|learners?|students?|developers?|lives|reach\w*|serv\w*",
+    "users_reach": r"users?|customers?|clients?|members?|subscribers?|patients?|downloads?|visitors?|installs?|installations?|accounts?|merchants?|brands?|businesses|companies|people|learners?|students?|developers?|lives|organi[sz]ations?|teams|reach\w*|serv\w*",
 }
+ABOUT = {"users_reach": "users or customers", "founder_bio": "a founder", "established": "when it was founded"}
 # Words that add no claim of their own.
-GENERIC = set("""a an the of in on at by for from to and or with as is was were are be been has have had it its
+GENERIC = set(
+    """a an the of in on at by for from to and or with as is was were are be been has have had it its
 their his her they who that which this than into about around approximately approx nearly roughly over under more
 less up least between per total company firm business organization reported reports states stated says said according
-page site website official year years amount value figure former formerly previously ex currently also both new""".split())
+page site website official year years amount value figure former formerly previously ex currently also both new""".split()
+)
 VAGUE = r"\b(?:dozens|hundreds|thousands|millions|billions|half|doubl(?:e|ed|ing)|tripl(?:e|ed|ing)|majority)\b"
 CHALLENGED = re.compile(
     r"\b(?:rumou?r(?:s|ed)?|den(?:y|ies|ied|ial)|retract(?:ed|ion)|disput(?:e|ed|es)|alleg(?:ed|edly|ation)|"
     r"false(?:ly)?|untrue|inaccurate|incorrect(?:ly)?|hypothetical(?:ly)?|fictional|illustrative|"
     r"(?:did|does|has|have|had|was|were) not|(?:did|does|has|have|had|was|were)n't|"
     r"never (?:raised|closed|secured|employed|reached|had|been|happened)|projected|forecast(?:s|ed)?|target of|"
-    r"(?:hop|aim|plann?|expect|seek|look)(?:e?s|ed|ing)? (?:to|for) (?:raise|reach|hit|hire|employ|generate|close|earn|grow))\b")
+    r"(?:hop|aim|plann?|expect|seek|look)(?:e?s|ed|ing)? (?:to|for) (?:raise|reach|hit|hire|employ|generate|close|earn|grow))\b"
+)
 
-_CURRENCY = {"usd": "USD", "us$": "USD", "$": "USD", "eur": "EUR", "€": "EUR", "gbp": "GBP", "£": "GBP", "inr": "INR",
-             "₹": "INR", "rs.": "INR", "rs": "INR", "jpy": "JPY", "¥": "JPY", "aud": "AUD", "a$": "AUD", "au$": "AUD",
-             "cad": "CAD", "c$": "CAD", "ca$": "CAD", "sgd": "SGD", "s$": "SGD", "hkd": "HKD", "hk$": "HKD",
-             "chf": "CHF", "cny": "CNY", "rmb": "CNY"}
+_CURRENCY = {
+    "usd": "USD",
+    "us$": "USD",
+    "$": "USD",
+    "eur": "EUR",
+    "€": "EUR",
+    "gbp": "GBP",
+    "£": "GBP",
+    "inr": "INR",
+    "₹": "INR",
+    "rs.": "INR",
+    "rs": "INR",
+    "jpy": "JPY",
+    "¥": "JPY",
+    "aud": "AUD",
+    "a$": "AUD",
+    "au$": "AUD",
+    "cad": "CAD",
+    "c$": "CAD",
+    "ca$": "CAD",
+    "sgd": "SGD",
+    "s$": "SGD",
+    "hkd": "HKD",
+    "hk$": "HKD",
+    "chf": "CHF",
+    "cny": "CNY",
+    "rmb": "CNY",
+}
 _CURRENCY_WORD = {"dollar": "USD", "euro": "EUR", "pound": "GBP", "rupee": "INR", "yen": "JPY"}
-_SCALE = {"hundred": 100, "dozen": 12, "k": 10**3, "thousand": 10**3, "m": 10**6, "mm": 10**6, "mn": 10**6, "million": 10**6,
-          "b": 10**9, "bn": 10**9, "billion": 10**9, "t": 10**12, "tn": 10**12, "trillion": 10**12, "lakh": 10**5, "crore": 10**7}
+_SCALE = {
+    "hundred": 100,
+    "dozen": 12,
+    "k": 10**3,
+    "thousand": 10**3,
+    "m": 10**6,
+    "mm": 10**6,
+    "mn": 10**6,
+    "million": 10**6,
+    "b": 10**9,
+    "bn": 10**9,
+    "billion": 10**9,
+    "t": 10**12,
+    "tn": 10**12,
+    "trillion": 10**12,
+    "lakh": 10**5,
+    "crore": 10**7,
+}
 _UNITS = dict(zip("one two three four five six seven eight nine".split(), range(1, 10)))
-_TEENS = dict(zip("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(), range(10, 20)))
+_TEENS = dict(
+    zip("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(), range(10, 20))
+)
 _TENS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
-_SHORT = {"arr": "annual recurring revenue", "mrr": "monthly recurring revenue", "ceo": "chief executive officer", "cto": "chief technology officer"}
+_SHORT = {
+    "arr": "annual recurring revenue",
+    "mrr": "monthly recurring revenue",
+    "ceo": "chief executive officer",
+    "cto": "chief technology officer",
+}
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _SCALE_WORDS = r"hundred|dozen|thousand|million|billion|trillion|mn|bn|tn|lakhs?|crores?"
 _AMOUNT = re.compile(
     r"(?:(?<![\w$])(?P<cur>" + "|".join(re.escape(c) for c in sorted(_CURRENCY, key=len, reverse=True)) + r")\s?)?"
     r"(?<![\w.])(?<!\d,)(?P<n>\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|[.,]\d)"
     r"(?:(?:\s|-)?(?P<scale>" + _SCALE_WORDS + r")\b|(?P<letter>mm|[kmbt])\b|(?:st|nd|rd|th|s)\b|(?=x\b)|(?![a-z]))\+?"
-    r"(?:\s?(?P<post>%|percent\b|per cent\b|x\b|times\b|dollars?\b|euros?\b|pounds?\b|rupees?\b|yen\b|usd\b|eur\b|gbp\b|inr\b))?")
+    r"(?:\s?(?P<post>%|percent\b|per cent\b|x\b|times\b|dollars?\b|euros?\b|pounds?\b|rupees?\b|yen\b|usd\b|eur\b|gbp\b|inr\b))?"
+)
 _MONTH_DAY = re.compile(r"\b(" + "|".join(_MONTHS) + r")[a-z]*\.?,?\s+\d|\d\s+(" + "|".join(_MONTHS) + r")[a-z]*\b")
 
 
@@ -71,8 +125,11 @@ def flat(text):
 
 def _digits(text):
     """Write number words as digits so "twelve employees" and "12 employees" compare equal."""
-    text = re.sub(r"\b(" + "|".join(_TENS) + r")[- ](" + "|".join(_UNITS) + r")\b",
-                  lambda m: str(_TENS[m[1]] + _UNITS[m[2]]), text)
+    text = re.sub(
+        r"\b(" + "|".join(_TENS) + r")[- ](" + "|".join(_UNITS) + r")\b",
+        lambda m: str(_TENS[m[1]] + _UNITS[m[2]]),
+        text,
+    )
     text = re.sub(r"\b(?:a|one)(?=[ -](?:" + _SCALE_WORDS + r")\b)", "1", text)
     small = {**_UNITS, **_TEENS, **_TENS}
     small.pop("one")  # "one of the largest" is not a count
@@ -97,7 +154,7 @@ def quantities(text):
         found.append([m.start(), m.end(), unit, Decimal(m["n"].replace(",", "")), scale])
     # "$10-15 million" and "between 10 and 15 million": both ends share the unit and the scale.
     for a, b in zip(found, found[1:]):
-        if re.fullmatch(r"\s*(?:-|to|and)\s*", text[a[1]:b[0]]):
+        if re.fullmatch(r"\s*(?:-|to|and)\s*", text[a[1] : b[0]]):
             if a[4] is None and b[4] and a[3] < 1000:
                 a[4] = b[4]
             if not a[2] and b[2] == "%":
@@ -114,8 +171,11 @@ def quantities(text):
 
 def _covered(wanted, available):
     """Numbers in wanted that available does not hold. A currency or percent sign may not be added."""
-    return {(u, n) for u, n in wanted
-            if not any(n == have and (u == unit or not u and unit not in ("%", "x")) for unit, have in available)}
+    return {
+        (u, n)
+        for u, n in wanted
+        if not any(n == have and (u == unit or not u and unit not in ("%", "x")) for unit, have in available)
+    }
 
 
 def _stem(word):
@@ -145,15 +205,22 @@ def _words(text):
 
 def _related(statement, quote, name=""):
     """A real quotation about something else supports nothing, so the two must share a word or a figure."""
-    return bool((_words(statement) - _GENERIC - _words(name)) & _words(quote) or quantities(statement) & quantities(quote))
+    return bool(
+        (_words(statement) - _GENERIC - _words(name)) & _words(quote) or quantities(statement) & quantities(quote)
+    )
 
 
-_GENERIC = {_stem(w) for w in GENERIC} | set(_CURRENCY_WORD) | {_stem(c) for c in _CURRENCY if c.isalpha()} | {"us", "percent"}
+_GENERIC = (
+    {_stem(w) for w in GENERIC} | set(_CURRENCY_WORD) | {_stem(c) for c in _CURRENCY if c.isalpha()} | {"us", "percent"}
+)
 
 
 def _name(company):
-    name = re.sub(r"[,\s]+(?:incorporated|inc|ltd|limited|llc|llp|plc|corporation|corp|pvt|private|gmbh|ag|sa|bv)\.?\s*$",
-                  "", flat(company))
+    name = re.sub(
+        r"[,\s]+(?:incorporated|inc|ltd|limited|llc|llp|plc|corporation|corp|pvt|private|gmbh|ag|sa|bv)\.?\s*$",
+        "",
+        flat(company),
+    )
     return re.sub(r"[,\s]+(?:pvt|private)\.?\s*$", "", name).strip()
 
 
@@ -191,11 +258,11 @@ def locate(quote, page):
         inside = lambda i, j: 0 <= i and j < len(text) and text[i].isalnum() and text[j].isalnum()
         if not inside(at - 1, at) and not inside(end - 1, end):
             # Read the whole sentence, so a quotation cut short cannot change the figure or drop a denial.
-            left = max((m.end() for m in re.finditer(r"[.!?]\s", text[max(0, at - 160):at])), default=None)
+            left = max((m.end() for m in re.finditer(r"[.!?]\s", text[max(0, at - 160) : at])), default=None)
             start = max(0, at - 160) + left if left is not None else max(0, at - 160)
-            right = re.search(r"[.!?](?:\s|$)", text[max(at, end - 1):end + 160])
+            right = re.search(r"[.!?](?:\s|$)", text[max(at, end - 1) : end + 160])
             stop = max(at, end - 1) + right.start() if right else min(len(text), end + 160)
-            return q, text[start:max(stop, end)]
+            return q, text[start : max(stop, end)]
         at = text.find(q, at + 1)
     return None
 
@@ -233,11 +300,14 @@ def _unsupported(text, amounts, words, page_text=""):
 
 class _Evidence:
     """Figures and words available on a set of captured pages."""
+
     def __init__(self, pages, also=""):
         text = " \n ".join([p.get("title", "") + " . " + p["text"] for p in pages] + [str(also)])
         self.text, self.words = flat(text), _words(text)
         # A figure the page itself denies or only hopes for is not evidence for that figure.
-        self.amounts = set().union(*(quantities(x) for x in re.split(r"(?<=[.!?])\s", self.text) if not CHALLENGED.search(x)))
+        self.amounts = set().union(
+            *(quantities(x) for x in re.split(r"(?<=[.!?])\s", self.text) if not CHALLENGED.search(x))
+        )
 
     def why(self, text, names=()):
         extra = set().union(*(_words(n) for n in names)) if names else set()
@@ -269,7 +339,7 @@ def check_quote(quote, pages, subject=None):
     if CHALLENGED.search(hit[2]):
         return "the page denies, disputes or only anticipates it.", None
     if subject and not re.search(r"(?<!\w)(?:" + SUBJECT[subject] + r")(?!\w)", hit[1]):
-        return "the quotation does not describe " + subject.replace("_", " ") + ".", None
+        return "the quotation does not describe " + ABOUT.get(subject, subject) + ".", None
     return None, hit
 
 
@@ -280,7 +350,12 @@ def check_fact(field, fact, company, domain, pages, others=()):
         return "no opened page that it cites names " + str(company) + "."
     value = str(fact.get("value") or "")
     subject = {_stem(w) for w in re.findall(r"\w+", flat(value)) if re.fullmatch(SUBJECT.get(field, ""), w)}
-    if not value.strip() or field in SUBJECT and not quantities(value) and not _words(value) - _GENERIC - _words(company) - subject:
+    if (
+        not value.strip()
+        or field in SUBJECT
+        and not quantities(value)
+        and not _words(value) - _GENERIC - _words(company) - subject
+    ):
         return "no value was given."
     if field in URL_FIELDS:
         return _check_link(field, value, relevant)
@@ -294,8 +369,11 @@ def check_fact(field, fact, company, domain, pages, others=()):
     if fact.get("state") == "estimated":
         inputs = quantities(quote) & quantities(sentence)
         stated = quantities(str(fact.get("method") or "") + " " + value)
-        return None if inputs and any(not _covered({i}, stated) for i in inputs) else \
-            "the estimate does not use a figure from its quotation."
+        return (
+            None
+            if inputs and any(not _covered({i}, stated) for i in inputs)
+            else "the estimate does not use a figure from its quotation."
+        )
     amounts = quantities(quote) & quantities(sentence)
     if _covered(quantities(value), amounts):
         return "it states a figure that is not in the quotation."
@@ -353,8 +431,12 @@ def check_competitor(doc, packet, as_of):
         handoff = doc.get("lead_magnet_pipeline", {}).get("handoff", {})
         gone = {p.get("name") for p in invented}
         handoff["peers"] = [p for p in handoff.get("peers", []) if p.get("name") not in gone]
-        _note(gaps, len(invented), "1 proposed competitor was removed because no collected source names it.",
-              " proposed competitors were removed because no collected source names them.")
+        _note(
+            gaps,
+            len(invented),
+            "1 proposed competitor was removed because no collected source names it.",
+            " proposed competitors were removed because no collected source names them.",
+        )
 
     companies = [target] + peers
     names = [c.get("name", "") for c in companies]
@@ -367,8 +449,19 @@ def check_competitor(doc, packet, as_of):
             if fact.get("state") not in ("verified", "estimated"):
                 continue
             found = opened(fact.get("evidence_ids"))
-            why = check_fact(field, fact, c.get("name"), c.get("official_domain"), found, names) \
-                if field in SUBJECT or field in URL_FIELDS else "this field is not one DeepDive can check."
+            why = (
+                check_fact(field, fact, c.get("name"), c.get("official_domain"), found, names)
+                if field in SUBJECT or field in URL_FIELDS
+                else "this field is not one DeepDive can check."
+            )
+            if why and field == "website":
+                # The writer may cite another page here. Any opened page of that site proves the address.
+                for i in packet:
+                    page = opened([i])
+                    if page and not check_fact(field, fact, c.get("name"), c.get("official_domain"), page, names):
+                        fact["evidence_ids"], why = [i], None
+                        cited.append(i)
+                        break
             if why:
                 c["facts"][field] = {"state": "unknown", "value": None, "reason": WITHHELD + why, "evidence_ids": []}
                 withheld += 1
@@ -378,7 +471,9 @@ def check_competitor(doc, packet, as_of):
                 fact["period"] = "Period not stated by the source"
         if isinstance(c.get("commercial_observations"), list):
             cited += [i for r in c["commercial_observations"] for i in r.get("source_ids", [])]
-            kept = [r for r in c["commercial_observations"] if _commercial(r, c, opened(r.get("source_ids")), names, as_of)]
+            kept = [
+                r for r in c["commercial_observations"] if _commercial(r, c, opened(r.get("source_ids")), names, as_of)
+            ]
             withheld += len(c["commercial_observations"]) - len(kept)
             ids = {r.get("id") for r in kept}
             for r in kept:
@@ -386,7 +481,10 @@ def check_competitor(doc, packet, as_of):
                     r.pop("parent_observation_id", None)
             c["commercial_observations"] = kept
         for term in c.get("positioning_terms", []):
-            if term.get("type") == "observed" and _words(term.get("term")) - _Evidence(opened(term.get("evidence_ids"))).words:
+            if (
+                term.get("type") == "observed"
+                and _words(term.get("term")) - _Evidence(opened(term.get("evidence_ids"))).words
+            ):
                 term["type"] = "normalized"  # the product's own label for wording that is an inference
         evidence = _Evidence(pages(cited), as_of)
         c["overview"], n = evidence.prune(c.get("overview"), names)
@@ -402,13 +500,57 @@ def check_competitor(doc, packet, as_of):
         pruned += n
     for k in doc.get("keywords", []):
         volume = k.get("search_volume")
-        if isinstance(volume, dict) and _covered(quantities(volume.get("value")), _Evidence(opened(volume.get("evidence_ids"))).amounts):
+        if isinstance(volume, dict) and _covered(
+            quantities(volume.get("value")), _Evidence(opened(volume.get("evidence_ids"))).amounts
+        ):
             k["search_volume"] = "unknown"
-    _note(gaps, withheld, "1 claim was withheld because its cited page does not support it.",
-          " claims were withheld because their cited pages do not support them.")
-    _note(gaps, pruned, "1 overview sentence was removed because it stated a figure or name that its sources do not hold.",
-          " overview sentences were removed because they stated figures or names that their sources do not hold.")
+    _note(
+        gaps,
+        withheld,
+        "1 claim was withheld because its cited page does not support it.",
+        " claims were withheld because their cited pages do not support them.",
+    )
+    _note(
+        gaps,
+        pruned,
+        "1 overview sentence was removed because it stated a figure or name that its sources do not hold.",
+        " overview sentences were removed because they stated figures or names that their sources do not hold.",
+    )
     return gaps
+
+
+_UNIT = re.compile(r"(?:USD|EUR|CAD|AUD|GBP|INR|JPY)(?:/(?:month|year))?|labs|data_partners|environments|days|other")
+
+
+def past_date(text, as_of):
+    """Whether text is a real YYYY, YYYY-MM or YYYY-MM-DD that has ended by the report's date."""
+    if not isinstance(text, str) or not re.fullmatch(r"\d{4}(?:-\d\d(?:-\d\d)?)?", text):
+        return False
+    try:
+        dt.date.fromisoformat(text + "-01-01"[len(text) - 4 :])
+    except ValueError:
+        return False
+    return text <= as_of if len(text) == 10 else text < as_of[: len(text)]
+
+
+def _optional_details(row, as_of):
+    """Drop optional details in a form the report does not accept. The statement and its quotation stay as they are."""
+    for key in ("measure_at", "statement_at", "recorded_at"):
+        if row.get(key) is not None and not past_date(row[key], as_of):
+            row.pop(key)
+    period = row.get("period")
+    if "period" in row and (
+        not isinstance(period, str)
+        or not period.strip()
+        or re.fullmatch(r"\d{4}(?:-\d\d(?:-\d\d)?)?", period)
+        and not past_date(period, as_of)
+    ):
+        row.pop("period")
+    if "measurement_version" in row and not _UNIT.fullmatch(str(row.get("unit"))):
+        for key in ("measurement_version", "scope_kind", "period_kind", "amount_low", "amount_high"):
+            row.pop(key, None)
+    if "unit" in row and not (isinstance(row["unit"], str) and row["unit"].strip()):
+        row.pop("unit")
 
 
 def _commercial(row, company, pages, names, as_of):
@@ -429,6 +571,7 @@ def _commercial(row, company, pages, names, as_of):
             row.pop(key)
             if key == "measure_at":
                 row.pop("parent_observation_id", None)
+    _optional_details(row, as_of)
     return True
 
 
@@ -449,7 +592,9 @@ _ROW_TEXT = ("counterevidence", "version", "alternative", "condition", "procedur
 def check_specialist(kind, doc, packet, as_of, context=None):
     """Withhold unsupported rows from a specialist report. Returns the gaps to disclose."""
     claims = {c.get("id"): c for c in (context or {}).get("claims", [])}
-    opened = lambda ids: [packet[i] for i in dict.fromkeys(ids or []) if i in packet and packet[i]["access"] == "observed"]
+    opened = lambda ids: [
+        packet[i] for i in dict.fromkeys(ids or []) if i in packet and packet[i]["access"] == "observed"
+    ]
     withheld = pruned = 0
     for section in doc.get("sections", []):
         rows = []
@@ -478,15 +623,30 @@ def check_specialist(kind, doc, packet, as_of, context=None):
         section["rows"] = rows
     used = {i for s in doc.get("sections", []) for r in s["rows"] for i in r.get("source_ids", [])}
     doc["sources"] = [s for s in doc.get("sources", []) if s.get("id") in used]
-    surviving = " ".join(str(r.get(k)) for s in doc.get("sections", []) for r in s["rows"] if r.get("state") != "unknown"
-                         for k in ("label", "detail", "low", "high", "entity_checked"))
-    doc["summary"], n = _Evidence(opened(packet), " ".join([surviving, as_of, *(str(c) for c in claims.values())])).prune(doc.get("summary"))
+    surviving = " ".join(
+        str(r.get(k))
+        for s in doc.get("sections", [])
+        for r in s["rows"]
+        if r.get("state") != "unknown"
+        for k in ("label", "detail", "low", "high", "entity_checked")
+    )
+    doc["summary"], n = _Evidence(
+        opened(packet), " ".join([surviving, as_of, *(str(c) for c in claims.values())])
+    ).prune(doc.get("summary"))
     doc["summary"] = doc["summary"] or "No summary statement could be matched to a collected source."
     gaps = []
-    _note(gaps, withheld, "1 finding was withheld because its cited page does not support it.",
-          " findings were withheld because their cited pages do not support them.")
-    _note(gaps, pruned + n, "1 sentence was removed because it stated a figure or name that the sources do not hold.",
-          " sentences were removed because they stated figures or names that the sources do not hold.")
+    _note(
+        gaps,
+        withheld,
+        "1 finding was withheld because its cited page does not support it.",
+        " findings were withheld because their cited pages do not support them.",
+    )
+    _note(
+        gaps,
+        pruned + n,
+        "1 sentence was removed because it stated a figure or name that the sources do not hold.",
+        " sentences were removed because they stated figures or names that the sources do not hold.",
+    )
     return gaps
 
 
