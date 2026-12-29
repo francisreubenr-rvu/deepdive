@@ -11,7 +11,7 @@ import deepdive_engine as d
 import providers
 import sections
 from test_deepdive import Server
-from test_engine import answer, page
+from test_engine import Provider, answer, page
 
 IDS = list(providers.PROVIDERS)
 MODELS = {p: providers.PROVIDERS[p]['model'] for p in IDS}
@@ -103,6 +103,8 @@ class Fake:
                     return
                 status, value, extra = out
                 data = json.dumps(value).encode()
+                if status == 200 and body and body.get('stream'):
+                    data = streamed(value)
                 self.send_response(status)
                 for k, v in extra.items():
                     self.send_header(k, v)
@@ -135,6 +137,15 @@ class Fake:
         self.patch.stop()
         self.server.shutdown()
         self.server.server_close()
+
+
+def streamed(whole):
+    """A whole Chat Completions answer as the events of a stream, with its text in two parts."""
+    choice = whole['choices'][0]
+    text = choice['message']['content']
+    parts = [{'choices': [{'delta': {'content': t}}]} for t in (text[:3], text[3:])]
+    parts.append({'choices': [{'delta': {}, 'finish_reason': choice['finish_reason']}], 'usage': whole.get('usage')})
+    return ''.join('data: ' + json.dumps(x) + '\n\n' for x in parts).encode() + b'data: [DONE]\n\n'
 
 
 def pid_of(host):
@@ -184,6 +195,7 @@ class Requests(unittest.TestCase):
                 out, (got_host, got_path, headers, body) = self.send(pid)
                 self.assertEqual((got_host, got_path, body[limit]), (host, path, 900))
                 self.assertEqual(body['model'], MODELS[pid])
+                self.assertEqual(body.get('stream'), True if pid == 'gemini' else None)
                 if effort:
                     self.assertEqual(body[effort], {'effort': 'low'} if pid == 'anthropic' else 'low')
                 else:
@@ -322,6 +334,52 @@ class Failures(unittest.TestCase):
             self.assertEqual((out, asked), ({'fixed': 1}, ['deepseek', 'openai', 'openai', 'openai']))
             with self.assertRaisesRegex(d.EngineError, 'overloaded'):
                 self.write({'deepseek': [busy], 'openai': [busy] * 3})
+
+    def silent(self, *pids, **job):
+        """Gemini says nothing to its first request. Returns the run, who was asked, and its error."""
+        asked = []
+
+        def reply(host, path, body):
+            asked.append(pid_of(host))
+            if asked == ['gemini'] or job.get('always') and asked[-1] == 'gemini':
+                time.sleep(1)
+                return None
+            return 200, said(pid_of(host), '{"fixed": 1}'), {}
+
+        error = None
+        with tempfile.TemporaryDirectory() as folder, keys(*pids), patch.object(providers, 'QUIET_SECONDS', 0.3):
+            with Fake(reply):
+                r = run(folder, *pids, **job)[0]
+                try:
+                    r.synth('TASK', lambda doc, packet: doc)
+                except d.EngineError as exc:
+                    error = str(exc)
+        return r, asked, error
+
+    def test_a_request_that_goes_silent_is_asked_once_more_within_the_approved_calls(self):
+        r, asked, error = self.silent('gemini')
+        self.assertEqual((asked, error, r.calls), (['gemini', 'gemini'], None, 2))
+        self.assertEqual([x['state'] for x in r.routes], ['failed', 'completed'])
+        self.assertIn('sent nothing', r.routes[0]['reason'])
+        # Another provider takes over instead, and neither a second silence nor a spent allowance is asked again.
+        self.assertEqual(self.silent('gemini', 'openai')[1], ['gemini', 'openai'])
+        for job, calls in (({'always': True}, 2), ({'call_cap': 1}, 1)):
+            r, asked, error = self.silent('gemini', **job)
+            self.assertEqual(asked, ['gemini'] * calls)
+            self.assertIn('sent nothing', error)
+
+    def test_a_stream_that_keeps_talking_outlasts_the_quiet_limit_and_a_broken_one_is_not_resent(self):
+        word = 'data: {"choices":[{"delta":{"content":"a"}}]}\n\n'
+        end = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1}}\n\n'
+        send = lambda: providers.send('gemini', MODELS['gemini'], 'S', 'P', 900, 'low', 5, lambda: False)
+        with keys('gemini'), patch.object(providers, 'QUIET_SECONDS', 0.6):
+            with Provider(*[word, 0.3] * 4, end):
+                out = send()
+            self.assertEqual((out['text'], out['finish'], out['usage']), ('aaaa', 'stop', {'input_tokens': 1}))
+            for script, words in (((word, 3), 'sent nothing.*not sent again'), ((word,), 'ended before')):
+                with Provider(*script), self.assertRaisesRegex(d.EngineError, words) as caught:
+                    send()
+                self.assertNotIsInstance(caught.exception, providers.Silent)
 
     def test_pacing_is_kept_for_each_provider(self):
         with tempfile.TemporaryDirectory() as folder, keys('groq', 'deepseek'), patch.object(d, 'WINDOW', 0.4):

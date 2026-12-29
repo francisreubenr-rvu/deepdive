@@ -83,6 +83,10 @@ class Overloaded(Refused, Capacity):
     """HTTP 503 or 529."""
 
 
+class Silent(EngineError):
+    """The provider took the request and then sent nothing at all. It may have been billed."""
+
+
 class Unreachable(Refused):
     """No connection was made, so nothing was sent."""
 
@@ -90,6 +94,10 @@ class Unreachable(Refused):
 # A rate limit that lasts longer than this is not waited for.
 LONGEST_WAIT = 120
 MAX_RESPONSE = 2_000_000
+# A streamed answer keeps sending, so this long without a byte means the connection or the request is dead.
+QUIET_SECONDS = 180
+# Each streamed event repeats the wrapper around a few words.
+MAX_STREAM = 20_000_000
 # A provider's model list is larger than any answer.
 MAX_LIST = 8_000_000
 MAX_ERROR = 16_000
@@ -201,6 +209,8 @@ PROVIDERS = {
         'write_room': 16000,
         'max_output': 65536,
         'search': False,
+        # Whole answers were seen to go silent for 15 minutes. A stream shows at once that it is alive.
+        'stream': True,
     },
     'openrouter': {
         'label': 'OpenRouter',
@@ -337,14 +347,41 @@ def check_status(host, code, retry_after=None, body=b''):
     raise EngineError(message + MAYBE_BILLED)
 
 
+def read_stream(r, heard):
+    """Join a streamed Chat Completions answer into the shape of a whole one. heard() marks every line that arrives."""
+    text, finish, usage, size = [], None, None, 0
+    while line := r.readline(MAX_STREAM + 1):
+        heard()
+        size += len(line)
+        if size > MAX_STREAM:
+            raise EngineError('Provider response exceeded the size limit.' + MAYBE_BILLED)
+        if not line.startswith(b'data:') or line[5:].strip() == b'[DONE]':
+            continue
+        event = json.loads(line[5:])
+        if not isinstance(event, dict):
+            continue
+        # Google counts so far in every event, others only in the last. The latest is the total either way.
+        usage = event.get('usage') or usage
+        for choice in _dicts(event.get('choices'))[:1]:
+            delta = choice.get('delta')
+            if isinstance(delta, dict) and isinstance(delta.get('content'), str):
+                text.append(delta['content'])
+            finish = choice.get('finish_reason') or finish
+    if finish is None:
+        raise ValueError('The stream ended early.')
+    return {'choices': [{'finish_reason': finish, 'message': {'content': ''.join(text)}}], 'usage': usage}
+
+
 def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
     """POST a request and return (response object, tokens-a-minute limit or None).
 
-    A watcher ends the call at the deadline, or as soon as the person presses Stop. Only connecting is
-    retried: once the request has been sent it may be billed, whatever happens to the connection afterwards."""
+    A watcher ends the call at the deadline, as soon as the person presses Stop, or when a streamed answer
+    goes quiet. Only connecting is retried: once the request has been sent it may be billed, whatever happens to the connection afterwards."""
     end = time.monotonic() + seconds
     done = threading.Event()
     stopped = []
+    streamed = bool(body.get('stream'))
+    last = [time.monotonic(), False]  # when something last arrived, and whether anything has
     for attempt in range(2):
         conn = http.client.HTTPSConnection(host, timeout=20)
         try:
@@ -360,15 +397,21 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
 
     def watch():
         while not done.wait(0.25):
-            if cancel() or time.monotonic() > end:
-                stopped.append('cancel' if cancel() else 'time')
+            now = time.monotonic()
+            quiet = streamed and now - last[0] > QUIET_SECONDS
+            if cancel() or now > end or quiet:
+                stopped.append('cancel' if cancel() else 'time' if now > end else 'quiet')
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
                 return
 
+    def heard():
+        last[:] = time.monotonic(), True
+
     try:
+        last[0] = time.monotonic()
         sock.settimeout(None)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         threading.Thread(target=watch, daemon=True).start()
@@ -386,6 +429,8 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
         except EngineError as exc:
             exc.tpm = limit
             raise
+        if streamed:
+            return read_stream(r, heard), limit
         blob = r.read(MAX_RESPONSE + 1)
         if len(blob) > MAX_RESPONSE:
             raise EngineError('Provider response exceeded the size limit.' + MAYBE_BILLED)
@@ -399,6 +444,9 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
         conn.close()
     if 'cancel' in stopped:
         raise Stopped('Stopped.')
+    if 'quiet' in stopped:
+        why = f'{host} sent nothing for {round(QUIET_SECONDS / 60)} minutes.'
+        raise EngineError(why + MAYBE_BILLED) if last[1] else Silent(why + ' The request may have been billed.')
     if stopped:
         raise EngineError(f'{host} did not finish within {round(seconds / 60)} minutes.' + MAYBE_BILLED)
     raise EngineError('The connection to ' + host + ' ended before its answer was complete.' + MAYBE_BILLED)
@@ -472,6 +520,8 @@ def send(pid, model, system, prompt, maximum, effort, seconds, cancel):
             body['reasoning'] = {'effort': level}
         elif level:
             body['reasoning_effort'] = level
+        if p.get('stream'):
+            body.update(stream=True, stream_options={'include_usage': True})
         if level and pid == 'groq':
             body['include_reasoning'] = False
     response, tpm = http_chat(p['host'], p['chat'], body, headers(pid), seconds, cancel)

@@ -22,6 +22,7 @@ from providers import (
     EngineError,
     GlobalCapacity,
     Overloaded,
+    Silent,
     Refused,
     RateLimited,
     Stopped,
@@ -661,10 +662,13 @@ class Run:
 
     def chat(self, pid, prompt, purpose, maximum, effort, section=False, after=0):
         """Ask one provider. An overloaded one did no work, so the last provider left is asked again after a wait,
-        as long as that leaves the later requests theirs."""
+        as long as that leaves the later requests theirs. One that never sent a byte is asked once more on the same
+        terms: that may be billed twice, but it counts towards the approved calls and saves the whole run."""
+        again = True
         model = self.route[pid]
         total = maximum + (self.write_room(pid) if maximum == SYNTH_TOKENS else self.extra(pid, section))
-        for seconds in (*OVERLOAD_WAITS, None):
+        waits = [*OVERLOAD_WAITS, None]
+        while True:
             try:
                 return self.ask(
                     pid,
@@ -682,10 +686,14 @@ class Run:
                         self.cancel,
                     ),
                 )['text']
-            except Overloaded:
-                if seconds is None or self.available()[-1:] != [pid] or self.left() <= after:
+            except (Overloaded, Silent) as exc:
+                silent = isinstance(exc, Silent)
+                if self.available()[-1:] != [pid] or self.left() <= after or not (again if silent else waits[0]):
                     raise
-                self.wait(seconds, self.label(pid) + ' is overloaded. Trying again shortly')
+                if silent:
+                    again = False
+                    continue
+                self.wait(waits.pop(0), self.label(pid) + ' is overloaded. Trying again shortly')
 
     def walk(self, make_prompt, purpose, maximum):
         """Ask each provider in turn until one answers. A request that may have been billed is never repeated."""
