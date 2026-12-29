@@ -21,6 +21,7 @@ from providers import (
     CutShort,
     EngineError,
     GlobalCapacity,
+    Overloaded,
     Refused,
     RateLimited,
     Stopped,
@@ -38,6 +39,8 @@ PLAN_SECONDS, SYNTH_SECONDS = 180, 900
 # Reasoning tokens are generated tokens, so a model that may reason gets this much room beyond the answer.
 REASONING_ROOM = 4000
 WINDOW = 60
+# Seconds to wait before each new try when the only provider left says it is overloaded.
+OVERLOAD_WAITS = (15, 45, 90)
 # A request is planned to fill at most this part of the per-minute limit.
 FIT = 0.95
 SYNTH_TOKENS = 20000
@@ -656,28 +659,36 @@ class Run:
         self.receipt()
         return out
 
-    def chat(self, pid, prompt, purpose, maximum, effort, section=False):
+    def chat(self, pid, prompt, purpose, maximum, effort, section=False, after=0):
+        """Ask one provider. An overloaded one did no work, so the last provider left is asked again after a wait,
+        as long as that leaves the later requests theirs."""
         model = self.route[pid]
         total = maximum + (self.write_room(pid) if maximum == SYNTH_TOKENS else self.extra(pid, section))
-        return self.ask(
-            pid,
-            model,
-            purpose,
-            tokens(SYSTEM + prompt) + total,
-            lambda: providers.send(
-                pid,
-                model,
-                SYSTEM,
-                prompt,
-                total,
-                effort,
-                PLAN_SECONDS if 'planning' in purpose else SYNTH_SECONDS,
-                self.cancel,
-            ),
-        )['text']
+        for seconds in (*OVERLOAD_WAITS, None):
+            try:
+                return self.ask(
+                    pid,
+                    model,
+                    purpose,
+                    tokens(SYSTEM + prompt) + total,
+                    lambda: providers.send(
+                        pid,
+                        model,
+                        SYSTEM,
+                        prompt,
+                        total,
+                        effort,
+                        PLAN_SECONDS if 'planning' in purpose else SYNTH_SECONDS,
+                        self.cancel,
+                    ),
+                )['text']
+            except Overloaded:
+                if seconds is None or self.available()[-1:] != [pid] or self.left() <= after:
+                    raise
+                self.wait(seconds, self.label(pid) + ' is overloaded. Trying again shortly')
 
     def walk(self, make_prompt, purpose, maximum):
-        """Ask each provider in turn until one answers. A failed request is never repeated to the same one."""
+        """Ask each provider in turn until one answers. A request that may have been billed is never repeated."""
         last = GlobalCapacity(CAP_REACHED) if self.left() <= 0 else EngineError('No AI provider is available.')
         for pid in self.available():
             if self.left() <= 0:
@@ -1123,6 +1134,7 @@ class Run:
                     SECTION_TOKENS,
                     'low',
                     section=True,
+                    after=step.after,
                 )
             except RateLimited as exc:
                 if limited or not self.wait_once(pid, exc):

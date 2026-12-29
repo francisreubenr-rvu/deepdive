@@ -315,6 +315,14 @@ class Failures(unittest.TestCase):
         out, asked, _ = self.write({'deepseek': [limit], 'openai': [limit, '{"fixed": 1}']})
         self.assertEqual((out, asked), ({'fixed': 1}, ['deepseek', 'openai', 'openai']))
 
+    def test_an_overloaded_provider_is_asked_again_only_when_it_is_the_last(self):
+        busy = (503, {}, {})
+        with patch.object(d, 'OVERLOAD_WAITS', (0.01, 0.01)):
+            out, asked, _ = self.write({'deepseek': [busy], 'openai': [busy, busy, '{"fixed": 1}']})
+            self.assertEqual((out, asked), ({'fixed': 1}, ['deepseek', 'openai', 'openai', 'openai']))
+            with self.assertRaisesRegex(d.EngineError, 'overloaded'):
+                self.write({'deepseek': [busy], 'openai': [busy] * 3})
+
     def test_pacing_is_kept_for_each_provider(self):
         with tempfile.TemporaryDirectory() as folder, keys('groq', 'deepseek'), patch.object(d, 'WINDOW', 0.4):
             with Fake(ok):
