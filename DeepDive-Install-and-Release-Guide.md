@@ -46,7 +46,7 @@ Disk image built on 29 December 2026 from commit 5990587.
 | Packaged engine in an empty home folder | Starts with no keys, no earlier reports and only the DeepDive engine |
 | Bundled Python and OpenCode | CPython 3.12.16 and OpenCode 2.5.1 start on arm64 |
 | Settings window | Opens; saving, replacing and removing test keys works in a test build |
-| Link clicks and window test (`--smoke`) | Fails: the test's simulated clicks were not received while the Mac's screen was locked. Run it again with the screen unlocked |
+| Link clicks and window test (`--smoke`) | Pass on a signed test build from the same code, with the screen unlocked. Fails while the screen is locked, because clicks do not arrive |
 | Live report | DeepSeek alone, with its own web search. Groq, OpenAI, Anthropic, Gemini, OpenRouter and Tavily have not been tried live |
 
 ## Provider references
