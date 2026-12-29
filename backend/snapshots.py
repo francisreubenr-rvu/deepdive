@@ -17,9 +17,9 @@ import time
 import uuid
 import zlib
 from pathlib import Path
-from urllib.parse import urlsplit,urljoin
+from urllib.parse import urlsplit
 
-from monitoring import _url,_read,_robots_allows,_Visible,BODY_LIMIT,ROBOTS_LIMIT,MonitorError
+from monitoring import fetch_public,page_url,_Visible,MonitorError
 
 MAX_WORDS,MAX_CHARS = 25,200
 MAX_PNG = 350_000
@@ -95,7 +95,7 @@ def _capture_url(url):
     # Hash routes identify different Javascript content not captured by a public HTTP reader.
     if isinstance(url,str) and urlsplit(url).fragment.startswith(("!","/")):
         raise SnapshotError("This source uses a client-side route; no reliable public text capture.")
-    return _url(url)
+    return page_url(url)
 
 
 def _policy(directives):
@@ -123,28 +123,11 @@ def fetch_public_page(url):
 
 
 def _fetch(url):
-    requested=url=_capture_url(url)
-    deadline=time.monotonic()+14
-    seen=set();robots={}
-    for _ in range(4):
-        if url in seen:raise SnapshotError("Source redirect loop.")
-        seen.add(url)
-        p=urlsplit(url);origin="https://"+p.netloc
-        if origin not in robots:
-            code,h,raw=_read(origin+"/robots.txt",ROBOTS_LIMIT,deadline)
-            if code==200 and h.get_content_type()=="text/plain":robots[origin]=raw
-            elif code in (404,410):robots[origin]=b""
-            else:raise SnapshotError("Could not confirm the site's public retrieval policy.")
-        if not _robots_allows(robots[origin],p.path):raise SnapshotError("Publisher rules disallow retrieval.")
-        code,h,raw=_read(url,BODY_LIMIT,deadline)
-        if code in (301,302,303,307,308):
-            loc=h.get("Location")
-            if not loc:raise SnapshotError("Source redirect has no location.")
-            url=_capture_url(urljoin(url,loc))
-            continue
-        if code!=200:raise SnapshotError(f"Source unavailable (HTTP {code}); no snapshot saved.")
-        return _capture_response(requested,url,h,raw)
-    raise SnapshotError("Too many redirects; no snapshot saved.")
+    requested=_capture_url(url)
+    try:final,h,raw=fetch_public(requested,_capture_url)
+    except SnapshotError:raise
+    except MonitorError as exc:raise SnapshotError(str(exc)) from None
+    return _capture_response(requested,final,h,raw)
 
 
 def _capture_response(requested,url,h,raw):

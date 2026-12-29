@@ -7,7 +7,8 @@ case "$MODE" in release|--distribution|--app-only|--check-backend|--smoke|--fetc
 if [ "$(uname -s)" != Darwin ]; then echo "Requires macOS, Swift/Xcode command line tools and a GUI session for --smoke." >&2; exit 2; fi
 OUT="$ROOT/build"
 if [[ "$MODE" == --fetch-runtime ]]; then
-  exec python3 "$ROOT/native/bundle_runtime.py" --cache "$OUT/runtime-cache" --fetch
+  python3 "$ROOT/native/bundle_runtime.py" --cache "$OUT/runtime-cache" --fetch
+  exec python3 "$ROOT/native/bundle_opencode.py" --cache "$OUT/runtime-cache" --fetch
 fi
 if [[ "$MODE" == --notarization-check ]]; then
   exec /bin/bash "$ROOT/native/notarization_check.sh" "$OUT/DeepDive.app" "$OUT/DeepDive.dmg"
@@ -30,7 +31,7 @@ if [[ "$MODE" == --smoke ]]; then
   cat > "$RES/backend/workbench.py" <<'PY'
 import http.server, os, pathlib, signal, threading
 from urllib.parse import urlsplit
-root=pathlib.Path(os.environ['FIELDWORK_DATA_DIR'])
+root=pathlib.Path(os.environ['DEEPDIVE_DATA_DIR'])
 assert root.name == 'isolated-smoke'
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -49,13 +50,7 @@ srv.serve_forever();srv.server_close()
 PY
 else
   python3 "$ROOT/native/bundle_resources.py" "$ROOT/backend" "$RES/backend"
-  OC="/opt/homebrew/Cellar/opencode/2.5.1"
-  if [[ -x "$OC/bin/opencode" && -f "$OC/LICENSE" ]]; then
-    mkdir -p "$RES/OpenCode"
-    install -m 755 "$OC/bin/opencode" "$RES/OpenCode/opencode"
-    install -m 644 "$OC/LICENSE" "$RES/OpenCode/LICENSE"
-    [[ ! -f "$OC/sbom.spdx.json" ]] || install -m 644 "$OC/sbom.spdx.json" "$RES/OpenCode/sbom.spdx.json"
-  fi
+  python3 "$ROOT/native/bundle_opencode.py" --cache "$OUT/runtime-cache" --dest "$RES/OpenCode" --arch "$ARCH"
 fi
 # macOS Bash 3.2 complains about an empty array under nounset.
 if [[ "$MODE" == --smoke ]]; then
@@ -100,8 +95,8 @@ while IFS= read -r -d '' binary; do
   codesign --verify --strict "$binary"
 done < <(find "$RES/Runtime" -type f \( -name '*.so' -o -name '*.dylib' -o -path '*/bin/python3' \) -print0)
 if [[ -x "$RES/OpenCode/opencode" ]]; then
-  codesign --force --sign "$SIGN" "$STAMP" "$RES/OpenCode/opencode"
-  codesign --verify --strict "$RES/OpenCode/opencode"
+  # Pinned by SHA-256 and already signed, hardened and timestamped by its publisher. Keep that signature.
+  codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "5NZ4Q7NXJ4"' "$RES/OpenCode/opencode"
   "$RES/OpenCode/opencode" --version
 fi
 codesign --force --sign "$SIGN" --options runtime "$STAMP" "$APP"

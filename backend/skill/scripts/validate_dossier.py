@@ -144,8 +144,8 @@ def validate(doc):
             refs(fit,tag+'.fit')
             posts=arr(c.get('social_posts'));videos=arr(c.get('actual_videos'))
             require(len(posts)<=5,tag+': >5 social posts')
-            if complete:require(len(posts)==5,tag+': complete requires five posts')
-            if len(posts)<5 or not videos:require(txt(c.get('coverage_note')),tag+': missing coverage note')
+            # Posts and videos are optional: most live behind a sign-in, so a report is complete without them.
+            if c.get('coverage_note') is not None:require(txt(c['coverage_note']),tag+': coverage note must be text')
             require(len(videos)<=3,tag+': >3 observed videos')
             seen=set();last=None
             for i,p0 in enumerate(posts):
@@ -239,9 +239,7 @@ def validate(doc):
                 # Same publisher is not proof of matching economic periods.
                 require(bool(x.get('measure_at')) and x.get('measure_at')==rr[parent].get('measure_at') and x.get('period_kind')==rr[parent].get('period_kind'), 'commercial '+cid+': parent and child need compatible, documented economic periods')
     require(len(peers)<=5,'at most five selected peers')
-    if complete:
-        require(len(peers)==5,'complete report requires five peers')
-        require(any(arr(obj(p).get('actual_videos')) for p in peers),'complete report needs observed competitor video evidence')
+    if complete:require(len(peers)==5,'complete report requires five peers')
     names={str(target.get('name','')).casefold()};domains={str(target.get('official_domain','')).rstrip('/').casefold()}
     for i,p0 in enumerate(peers):
         p=obj(p0);n=str(p.get('name','')).casefold();domain=str(p.get('official_domain','')).rstrip('/').casefold()
@@ -306,10 +304,16 @@ def selftest():
     full['signature_concepts']=[{'title':str(i),'outline':'Two-line synthetic outline','audience':'Buyer','proof_needed':'Verify','status':'proposed','evidence_ids':['E1']} for i in range(12)]
     full['tofu_themes']=[{'title':str(i),'buyer_problem':'Need','repeatable_format':'Format','CTA':'Read','status':'proposed','evidence_ids':[f'P{i}0']} for i in range(5)]
     assert not validate(full),validate(full)
+    bare=copy.deepcopy(full)
+    for peer in bare['peers']:
+        for key in ('social_posts','actual_videos','coverage_note'):peer.pop(key)
+    assert validate(bare)  # a proposed theme still has to cite a counted post
+    for theme in bare['tofu_themes']:theme.update(status='hypothesis',evidence_ids=['E1'])
+    assert not validate(bare),validate(bare)
     old=copy.deepcopy(full);old['peers'][0]['social_posts'][0]['published_on']='2024-01-01';assert validate(old)
     podcast=copy.deepcopy(full);podcast['peers'][0]['actual_videos'][0]['format_confirmed']='podcast';assert validate(podcast)
     same=copy.deepcopy(full);same['peers'][1]['social_posts'][0]=copy.deepcopy(same['peers'][0]['social_posts'][0]);assert validate(same)
-    print('PASS: valid complete + 2 valid partial fixtures; '+str(len(tests)+4)+' adversarial fixtures rejected')
+    print('PASS: 2 valid complete + 2 valid partial fixtures; '+str(len(tests)+5)+' adversarial fixtures rejected')
 if __name__=='__main__':
     if len(sys.argv)==2 and sys.argv[1]=='--self-test':selftest();sys.exit(0)
     if len(sys.argv)!=2:print('Usage: validate_dossier.py dossier.json | --self-test',file=sys.stderr);sys.exit(2)

@@ -27,12 +27,13 @@ class Policy(unittest.TestCase):
   self.assertEqual(d.limits({})['grok_cap'],4)
   for k,v in [('grok_cap',0),('search_cap',17),('free_cap',True)]:
    with self.assertRaises(ValueError):d.limits({k:v})
-class Integration(unittest.TestCase):
+class Server(unittest.TestCase):
+ flags=['--no-scheduler']
  @classmethod
  def setUpClass(cls):
   cls.tmp=tempfile.TemporaryDirectory();root=cls.tmp.name
   env={'HOME':root,'PATH':'/usr/bin:/bin','DEEPDIVE_DATA_DIR':root+'/data','TAVILY_API_KEY':'test-only-tavily','XAI_API_KEY':'test-only-grok','SSL_CERT_FILE':'/etc/ssl/cert.pem'}
-  cls.p=subprocess.Popen([sys.executable,'-B','-u',str(BASE/'tests/fixture_server.py'),str(BASE/'backend'),'--port','0','--no-scheduler'],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+  cls.p=subprocess.Popen([sys.executable,'-B','-u',str(BASE/'tests/fixture_server.py'),str(BASE/'backend'),'--port','0',*cls.flags],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
   line=cls.p.stdout.readline();assert line.startswith('FIELDWORK_READY '),line
   cls.url='http://127.0.0.1:'+line.split()[1]
  @classmethod
@@ -49,6 +50,7 @@ class Integration(unittest.TestCase):
    if j['state'] not in ('queued','running'):return j
    time.sleep(.05)
   self.fail('job timeout')
+class Integration(Server):
  def test_01_switch(self):
   j=self.run_job('CUSTOM EMPHASIS: synthetic request')
   self.assertEqual(j['state'],'ready',j)
@@ -65,8 +67,46 @@ class Integration(unittest.TestCase):
  def test_04_cap(self):
   j=self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE',True,1)
   self.assertEqual(j['state'],'failed',j);self.assertEqual(j['grok_calls'],1)
+ def test_06_invented_facts_are_not_reported(self):
+  j=self.run_job('CUSTOM EMPHASIS: INVENT FACTS')
+  self.assertEqual(j['state'],'ready',j)
+  r=self.api('/api/runs/'+j['id']+'/dossier.json')
+  self.assertEqual([r['target']['facts'][k]['state'] for k in ('revenue','headcount','founder_bio')],['unknown']*3)
+  self.assertIn('3 claims were withheld because their cited pages do not support them.',r['gaps'])
+  with urllib.request.urlopen(self.url+'/api/runs/'+j['id']+'/dossier.md',timeout=8) as f:text=f.read().decode()
+  for invented in ('900 million','12,000','Jane Smith'):
+   self.assertNotIn(invented,json.dumps(r));self.assertNotIn(invented,text)
+ def test_04b_a_failed_grok_call_is_not_sent_again(self):
+  j=self.run_job('CUSTOM EMPHASIS: FORCE MODEL FAILURE, FORCE GROK FAILURE')
+  self.assertEqual((j['state'],j['grok_calls']),('failed',2),j)  # one plan, one fallback
+ def test_04c_a_rejected_answer_is_repaired_with_the_reason(self):
+  j=self.run_job('CUSTOM EMPHASIS: FORCE ONE REPAIR')
+  self.assertEqual(j['state'],'ready',j)
+  rejected=[r for r in j['routes'] if r['state']=='failed checks']
+  self.assertEqual(len(rejected),1);self.assertIn('revenue',rejected[0]['reason'])
  def test_05_block_legacy(self):
   for body in [{'company':'X','provider':'codex','consent':True},{'company':'X','provider':'opencode-deepseek','consent':True}]:
    with self.assertRaises(urllib.error.HTTPError):self.api('/api/runs',body)
   with self.assertRaises(urllib.error.HTTPError):self.api('/api/evidence/synthesize',{})
+ def test_08_a_report_is_complete_without_posts_or_videos(self):
+  j=self.run_job('CUSTOM EMPHASIS: FULL REPORT')
+  self.assertEqual((j['state'],j.get('report_status')),('ready','complete'),j)
+  r=self.api('/api/runs/'+j['id']+'/dossier.json')
+  self.assertEqual((len(r['peers']),r['gaps']),(5,[]))
+  self.assertEqual([p['social_posts']+p['actual_videos'] for p in r['peers']],[[]]*5)
+ def test_09_the_data_use_warning_is_above_the_consent(self):
+  with urllib.request.urlopen(self.url+'/',timeout=8) as f:page=f.read().decode()
+  self.assertIn('may keep what you type here and use it to improve the model',page)
+  self.assertLess(page.index('id="data-use"'),page.index('id="usage"'))
+class Scheduler(Server):
+ """The same server, started the way the app starts it."""
+ flags=[]
+ def test_07_monitors_are_checked_on_their_own(self):
+  added=self.api('/api/monitors',{'url':'https://example.com/','consent':True})
+  self.assertEqual((added['state'],added['last_checked_at']),('pending',None))
+  for _ in range(100):
+   row=next(m for m in self.api('/api/monitors') if m['id']==added['id'])
+   if row['last_checked_at']:break
+   time.sleep(.05)
+  self.assertEqual((row['state'],row['error']),('baseline',None))
 if __name__=='__main__':unittest.main(verbosity=2)

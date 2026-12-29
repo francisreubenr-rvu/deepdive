@@ -101,6 +101,9 @@ def new_run(item,consent=False,from_batch=False):
         DD_ACTIVE.add(id)
         threading.Thread(target=deepdive_worker,args=(id,),daemon=True).start()
         return j
+def unread_section(rows):
+    if not rows:return ''
+    return '\n\n## Search results that were not read\nThese pages were not opened, so no fact is matched to them. Their search summaries were leads only.\n'+'\n'.join('- '+(r['id']+' | ' if r.get('id') else '')+r['url']+' | '+r['reason'] for r in rows)
 def deepdive_worker(id):
     folder=RUNS/id;start=time.monotonic();j=base.job(id);kind=j['kind']
     ctx=base.read(folder/'context.json') if (folder/'context.json').exists() else None
@@ -111,7 +114,7 @@ def deepdive_worker(id):
             else:base.ACTIVE[id]=p
     def update(**kw):base.mutate(id,**kw)
     def validate(d,packet):
-        d=dd.bind_sources(d,packet,kind,j['as_of'])
+        d=dd.bind_sources(d,packet,kind,j['as_of'],ctx)
         if isinstance(d.get('clarification'),str):return (d,None,None)
         if kind=='competitor':
             d['timing']['agent_minutes']=round((time.monotonic()-start)/60,2)
@@ -130,7 +133,7 @@ def deepdive_worker(id):
         if cancelled():return
         if markdown is None:
             update(state='clarification',stage='Research identity needs clarification',detail=d['clarification'][:800]);return
-        base.atomic(folder/'dossier.json',d);(folder/'dossier.md').write_text(markdown+'\n\n## Requested research brief\n'+(j['research_brief'] or 'No additional instructions.')+'\n\n## Routing receipt\n'+json.dumps(run.routes,ensure_ascii=False,indent=2)+'\n')
+        base.atomic(folder/'dossier.json',d);(folder/'dossier.md').write_text(markdown+'\n\n## Requested research brief\n'+(j['research_brief'] or 'No additional instructions.')+unread_section(base.job(id).get('unread_pages'))+'\n\n## Routing receipt\n'+json.dumps(run.routes,ensure_ascii=False,indent=2)+'\n')
         update(state='ready',stage='Report ready',detail='Evidence-linked report validated structurally. Verify consequential claims against original sources.',validated=True,validation=validation,report_status=d['status'],elapsed=round(time.monotonic()-start))
     except Exception as exc:
         if not cancelled():update(state='failed',stage='Research stopped',detail=str(exc)[:500] if isinstance(exc,dd.EngineError) else 'Research validation or local engine error: '+type(exc).__name__)
@@ -427,8 +430,9 @@ def batch_loop():
     while not STOP.wait(2):
         try:BATCHES.tick(batch_start,base.job,cancel_run)
         except Exception as exc:print('Queue warning: '+type(exc).__name__,file=sys.stderr,flush=True)
+WATCH_SECONDS=60
 def watch_loop():
-    while not STOP.wait(60):
+    while not STOP.wait(WATCH_SECONDS):
         try:
             MONITORS.tick_due(max_checks=2)
             change_digest()
@@ -627,7 +631,8 @@ def run_server():
     change_digest()
     srv=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     if not args.no_scheduler:
-        # No unattended model batches in DeepDive.;threading.Thread(target=watch_loop,daemon=True).start()
+        # Page monitors only read public pages the user added. No unattended model batches in DeepDive.
+        threading.Thread(target=watch_loop,daemon=True).start()
         threading.Thread(target=director_loop,daemon=True).start()
     def terminate(sig,frame):
         STOP.set()

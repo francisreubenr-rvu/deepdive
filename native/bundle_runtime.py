@@ -20,13 +20,16 @@ def verify(path,a):
         for block in iter(lambda:f.read(1024*1024),b''):h.update(block)
     return h.hexdigest()==a['sha256']
 def fetch(cache,arch):
-    a,url,name=description(arch);cache.mkdir(parents=True,exist_ok=True);path=cache/name
-    if verify(path,a):print('Verified cached upstream release:',name);return
-    with tempfile.NamedTemporaryFile(dir=cache,prefix='download-',suffix='.tmp',delete=False) as f:tmp=Path(f.name)
+    a,url,name=description(arch);download(url,cache/name,a)
+def download(url,path,a):
+    """Download one locked release file. Nothing that fails its size and SHA-256 check is kept."""
+    path.parent.mkdir(parents=True,exist_ok=True)
+    if verify(path,a):print('Verified cached upstream release:',path.name);return
+    with tempfile.NamedTemporaryFile(dir=path.parent,prefix='download-',suffix='.tmp',delete=False) as f:tmp=Path(f.name)
     try:
         subprocess.run(['/usr/bin/curl','--fail','--location','--proto','=https','--proto-redir','=https','--silent','--show-error','--connect-timeout','15','--max-time','300','-o',str(tmp),url],check=True)
         if not verify(tmp,a):raise SystemExit('Download does not match the locked upstream SHA-256/size. Not installed.')
-        tmp.replace(path);print('Verified upstream release:',name)
+        tmp.replace(path);print('Verified upstream release:',path.name)
     finally:tmp.unlink(missing_ok=True)
 @contextmanager
 def stream(path):

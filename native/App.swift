@@ -68,10 +68,9 @@ private enum SettingsStore {
     #if FIELDWORK_SMOKE
     // Build-time isolation; release uses a single service+account, fixtures cannot touch either
     // the production defaults domain or any real Keychain item.
-    static var sandboxDefault = "codex"
     static var sandboxSecrets: [StoredKey:String] = [:]
-    static var selected:String { sandboxDefault }
-    static func choose(_ choice:String) {sandboxDefault = choice == secondary ? secondary:"codex"}
+    static var selected:String {"deepdive"}
+    static func choose(_ choice:String) {}
     static func readForLaunch(_ kind:StoredKey = .grok) -> String? {sandboxSecrets[kind]}
     static func status(_ kind:StoredKey = .grok)->OSStatus {sandboxSecrets[kind]==nil ? errSecItemNotFound:errSecSuccess}
     static func store(_ raw:String,_ kind:StoredKey = .grok)->OSStatus {sandboxSecrets[kind]=raw;return errSecSuccess}
@@ -476,6 +475,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         add(settingsCaption("Choose how DeepDive works on this Mac. Changes take effect next launch; saving never interrupts an active job."),full:true)
         let pick=NSPopUpButton();pick.addItems(withTitles:["Grok · Free OpenCode · Tavily"]);prefsChoice=pick
         add(settingsCaption("Grok plans the research; Tavily collects public evidence; OpenCode workers use only models listed at zero price. Grok fallback must be approved for each run."),full:true)
+        add(settingsCaption("Some free OpenCode models may keep what you send them and use it to improve the model. Do not enter anything confidential in a research request."),full:true)
         spacer()
         add(settingsCaption("Grok API key",size:15,bold:true))
         let key=NSSecureTextField();key.placeholderString="Paste your xAI API key";key.setAccessibilityLabel("New Grok API key");key.cell?.usesSingleLineMode=true;key.font = .monospacedSystemFont(ofSize:13,weight:.regular);prefsKey=key;add(key,full:true)
@@ -582,34 +582,30 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     func smokeSettings()->Bool {
         guard let command=NSApp.mainMenu?.items.first?.submenu?.item(withTitle:"Settings…"),command.keyEquivalent=="," else{return false}
         openSettings()
-        guard let panel=prefsWindow,let key=prefsKey,let choice=prefsChoice,let doc=(panel.contentView as? NSScrollView)?.documentView else{return false}
+        guard let panel=prefsWindow,let grok=prefsKey,let tavily=prefsTavilyKey,let choice=prefsChoice,let doc=(panel.contentView as? NSScrollView)?.documentView else{return false}
         panel.contentView?.layoutSubtreeIfNeeded()
-        guard let brave=prefsBraveKey else{return false}
-        let cleanBrave=brave.stringValue.isEmpty && SettingsStore.status(.brave)==errSecItemNotFound
-        brave.stringValue="test-only-brave";saveBraveKey()
-        let savedBrave=brave.stringValue.isEmpty && SettingsStore.readForLaunch(.brave)=="test-only-brave" && SettingsStore.readForLaunch()==nil
-        brave.stringValue="bad value";saveBraveKey()
-        let invalidBrave=SettingsStore.readForLaunch(.brave)=="test-only-brave"
-        guard let tavily=prefsTavilyKey else{return false}
-        let cleanTavily=tavily.stringValue.isEmpty && SettingsStore.status(.tavily)==errSecItemNotFound
+        func saved(_ kind:StoredKey)->String? {SettingsStore.readForLaunch(kind)}
+        let openClean=grok.stringValue.isEmpty && tavily.stringValue.isEmpty && saved(.grok)==nil && saved(.tavily)==nil
+            && choice.numberOfItems==1 && currentDefault=="deepdive" && doc.frame.height>300 && grok.bounds.width>120
+        // One key saved from its own button leaves the other alone.
         tavily.stringValue="test-only-tavily";saveTavilyKey()
-        let savedTavily=tavily.stringValue.isEmpty && SettingsStore.readForLaunch(.tavily)=="test-only-tavily" && SettingsStore.readForLaunch(.brave)=="test-only-brave"
+        let savedOne=tavily.stringValue.isEmpty && saved(.tavily)=="test-only-tavily" && saved(.grok)==nil
         tavily.stringValue="bad value";saveTavilyKey()
-        let invalidTavily=SettingsStore.readForLaunch(.tavily)=="test-only-tavily"
-        let openClean=key.stringValue.isEmpty && currentDefault=="codex" && SettingsStore.status()==errSecItemNotFound && doc.frame.height>300 && key.bounds.width>120
-        choice.selectItem(at:1);key.stringValue="fixture-only-placeholder";saveSettings()
-        let saved=SettingsStore.selected==SettingsStore.secondary && SettingsStore.readForLaunch()=="fixture-only-placeholder" && key.stringValue.isEmpty && currentDefault=="codex"
-        key.stringValue="invalid key with spaces";choice.selectItem(at:0);saveSettings()
-        let invalidNoChange=SettingsStore.selected==SettingsStore.secondary && SettingsStore.readForLaunch()=="fixture-only-placeholder"
+        let rejectedOne=saved(.tavily)=="test-only-tavily"
+        // Both fields are checked before either is stored.
+        grok.stringValue="test-only-grok";tavily.stringValue="bad value";saveSettings()
+        let rejectedBoth=saved(.grok)==nil && saved(.tavily)=="test-only-tavily"
+        tavily.stringValue="test-only-tavily-2";saveSettings()
+        let savedBoth=grok.stringValue.isEmpty && tavily.stringValue.isEmpty && saved(.grok)=="test-only-grok" && saved(.tavily)=="test-only-tavily-2"
+        // A reopened window never shows a stored key, and saving it blank keeps both.
         panel.close();openSettings()
-        let cleanReopen=prefsChoice?.indexOfSelectedItem==1 && prefsKey?.stringValue=="" && SettingsStore.readForLaunch()=="fixture-only-placeholder"
-        prefsChoice?.selectItem(at:0);saveSettings()
-        let blankPreserved=SettingsStore.selected=="codex" && SettingsStore.readForLaunch()=="fixture-only-placeholder"
-        let removed=SettingsStore.remove()==errSecSuccess && SettingsStore.status()==errSecItemNotFound
+        let cleanReopen=prefsKey?.stringValue=="" && prefsTavilyKey?.stringValue==""
+        saveSettings()
+        let blankPreserved=saved(.grok)=="test-only-grok" && saved(.tavily)=="test-only-tavily-2"
+        let removedOne=SettingsStore.remove(.grok)==errSecSuccess && SettingsStore.status(.grok)==errSecItemNotFound && saved(.tavily)=="test-only-tavily-2"
+        let removedBoth=SettingsStore.remove(.tavily)==errSecSuccess && SettingsStore.status(.tavily)==errSecItemNotFound
         prefsWindow?.close()
-        let independent=SettingsStore.readForLaunch(.brave)=="test-only-brave" && SettingsStore.remove(.brave)==errSecSuccess && SettingsStore.readForLaunch(.brave)==nil
-        let independentTavily=SettingsStore.readForLaunch(.tavily)=="test-only-tavily" && SettingsStore.remove(.tavily)==errSecSuccess && SettingsStore.readForLaunch(.tavily)==nil
-        return cleanTavily && savedTavily && invalidTavily && independentTavily && cleanBrave && savedBrave && invalidBrave && independent && openClean && saved && invalidNoChange && cleanReopen && blankPreserved && removed
+        return openClean && savedOne && rejectedOne && rejectedBoth && savedBoth && cleanReopen && blankPreserved && removedOne && removedBoth
     }
     func fixtureClick(_ id:String, attempts:Int=2,_ completion:@escaping ()->Void) {
         let count=smokeEvents.count
