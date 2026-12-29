@@ -3,7 +3,7 @@
 import ast, io, json, pathlib, re, sys, tempfile, unittest, urllib.error, urllib.request, zipfile
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(BASE / 'backend'), str(BASE / 'tests')]
+sys.path[:0] = [str(BASE / 'backend'), str(BASE / 'native'), str(BASE / 'tests')]
 from test_deepdive import Server  # noqa: E402
 
 SOURCE = {
@@ -43,6 +43,23 @@ class Tools(Server):
         for path in sorted(paths - posts):
             with self.subTest(path):
                 self.assertTrue(self.get(path))
+
+    def test_the_artwork_is_served_and_bundled_and_nothing_else_is(self):
+        import bundle_resources
+        import server
+
+        for name in server.ART:
+            with urllib.request.urlopen(f'{self.url}/art/{name}.webp', timeout=8) as r:
+                self.assertEqual((r.headers['Content-Type'], r.read()[8:12]), ('image/webp', b'WEBP'))
+            self.assertIn(f'public/art/{name}.webp', bundle_resources.PATHS)
+        public = BASE / 'backend/public'
+        used = set(re.findall(r'/art/([a-z]+)\.webp', (public / 'style.css').read_text()))
+        self.assertEqual(used - set(server.ART), set())
+        self.assertEqual({p.stem for p in (public / 'art').glob('*.webp')}, set(server.ART))
+        for path in ('/art/nothing.webp', '/art/../style.css', '/art/%2e%2e/server.py', '/art/hero.png'):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.get(path)
+            self.assertEqual(caught.exception.code, 404, path)
 
     def test_guesstimate_opens_on_a_saved_report(self):
         body = {'topic': 'Acme', 'subject': 'Acme', 'settings': {'share_pct': 25}, 'records': [SOURCE]}
@@ -140,7 +157,10 @@ class Shipped(unittest.TestCase):
             self.assertNotIn(gone, seen)
 
     def test_no_name_from_earlier_research_is_shipped(self):
-        for path in [*(BASE / 'backend').rglob('*.py'), *(BASE / 'backend/public').iterdir()]:
+        for path in [
+            *(BASE / 'backend').rglob('*.py'),
+            *(p for p in (BASE / 'backend/public').iterdir() if p.is_file()),
+        ]:
             self.assertIsNone(re.search(r'(?i)\b(?:mirra|deccan|mercor)\b', path.read_text()), path.name)
 
     def test_a_background_policy_saved_by_an_older_build_still_works(self):

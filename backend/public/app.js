@@ -155,6 +155,7 @@ function showRoute() {
   $('#setup-sheet').hidden = ready;
   // A disabled submit button also stops the Return key from submitting the form.
   $('#research-submit').disabled = !ready;
+  $('#data-use').hidden = !s.use_free;
   if (!ready) return renderSetup(s);
   const steps = [
     ...(s.use_free ? [['Free OpenCode models', 'writing only']] : []),
@@ -179,7 +180,6 @@ function showRoute() {
     facts,
     buttonDd('Change providers or order', () => openTab('providers')),
   );
-  $('#data-use').hidden = !s.use_free;
   $('#consent-text').textContent = consentWords(s, $('#research-request-cap').value, $('#dd-search').value);
 }
 const TEST_NEXT =
@@ -249,7 +249,7 @@ function renderSetup(s) {
     native ? settings : null,
     s.tavily ? null : safeLink('https://app.tavily.com/', 'Get a Tavily key'),
   );
-  step('Quit DeepDive and open it again', E('p', 'A saved key is read when DeepDive starts.'));
+  step('Reopen DeepDive', E('p', 'A saved key is read when DeepDive starts. Settings has a Reopen DeepDive now button.'));
   const result = E('p', '', 'test-result');
   result.setAttribute('role', 'status');
   const test = E('button', 'Test key', 'secondary');

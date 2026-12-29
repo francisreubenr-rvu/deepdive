@@ -25,6 +25,8 @@ def audit(root):
     names = {n for n, _ in files}
 
     for name, path in files:
+        if name.endswith('.webp'):
+            continue
         text = path.read_text(encoding='utf-8')
         if name.endswith('.py'):
             for node in ast.walk(ast.parse(text, name)):
@@ -50,6 +52,8 @@ def audit(root):
         if p.is_file()
     ]
     for name, path in shipped:
+        if name.endswith('.webp'):  # compressed pixels, not text
+            continue
         text = path.read_text(encoding='utf-8', errors='replace')
         for what, pattern in (
             ('something shaped like a credential', SECRETS),

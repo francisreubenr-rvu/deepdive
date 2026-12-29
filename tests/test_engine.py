@@ -699,8 +699,8 @@ class Sections(unittest.TestCase):
         self.assertEqual(s.sections().count('peers'), 2)
 
     def test_a_long_rate_limit_is_not_waited_for(self):
-        def long_wait(host, code, retry_after=None, real=providers.check_status):
-            real(host, code, '3600' if code == 429 else retry_after)
+        def long_wait(host, code, retry_after=None, body=b'', real=providers.check_status):
+            real(host, code, '3600' if code == 429 else retry_after, body)
 
         with (
             Limited(fault=lambda name, n: 429 if name == 'peers' else None) as s,

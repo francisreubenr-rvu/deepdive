@@ -314,6 +314,11 @@ def kill_if_running(proc):
             pass
 
 
+# The only pictures served. scripts/make_art.py makes them.
+ART = ('cardclay', 'cardsage', 'cardsand', 'cardsky', 'company', 'edge', 'empty', 'grain', 'hero', 'magnet',
+       'market', 'seabed', 'strip', 'tape', 'technical')  # fmt: skip
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -369,6 +374,9 @@ class Handler(BaseHTTPRequestHandler):
                     'application/json' if name.endswith('json') else 'text/markdown; charset=utf-8',
                     name,
                 )
+            m = re.fullmatch(r'/art/([a-z]+)\.webp', p)
+            if m and m[1] in ART:
+                return self.reply(200, (ROOT / 'public/art' / (m[1] + '.webp')).read_bytes(), 'image/webp')
             names = {'/': 'index.html', '/style.css': 'style.css', '/app.js': 'app.js'}
             if p in names:
                 f = ROOT / 'public' / names[p]
