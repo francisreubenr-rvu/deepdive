@@ -219,5 +219,68 @@ assert.ok(
   'Checked facts come first',
 );
 
-console.log('PASS consent names the providers, old runs show, and first run, comparison and brief read right');
+// A saved PDF is one page for the report and one for each planning sheet. Every one carries the styles.
+class Comment {
+  constructor(text) {
+    this.html = '<!--' + text + '-->';
+  }
+}
+const html = (n) =>
+  n instanceof Comment ? n.html : '<' + n.tag + '>' + n.text + n.kids.map(html).join('') + '</' + n.tag + '>';
+class Page extends El {
+  // As in a browser: children holds elements only, childNodes holds comments too.
+  get children() {
+    return this.kids.filter((k) => k instanceof El);
+  }
+  get childNodes() {
+    return this.kids;
+  }
+  get outerHTML() {
+    return html(this);
+  }
+  getElementsByTagName() {
+    return [];
+  }
+  cloneNode() {
+    return this;
+  }
+}
+function paper() {
+  const head = new Page('head'),
+    body = new Page('body'),
+    root = new Page('html');
+  root.append(head, body);
+  return {
+    head,
+    body,
+    documentElement: root,
+    createElement: (tag) => new Page(tag),
+    createComment: (text) => new Comment(text),
+    importNode: (n) => n,
+    querySelectorAll: (s) => (s.endsWith('.gs-p-sheet') ? [new Page('section')] : []),
+  };
+}
+const shown = Object.assign(new Page('section'), { id: 'report', querySelector: () => new Page('article') });
+const app = { addEventListener() {}, dispatchEvent() {} };
+vm.runInNewContext(fs.readFileSync(new URL('guesstimate-print.js', folder), 'utf8'), {
+  window: app,
+  document: {
+    querySelector: () => shown,
+    styleSheets: [{ cssRules: [{ cssText: '.kept{color:red}' }] }],
+    implementation: { createHTMLDocument: paper },
+    documentElement: new Page('html'),
+  },
+  Event,
+  TextEncoder,
+  MutationObserver: class {
+    observe() {}
+  },
+});
+const pages = app.DeepDiveGuesstimatePrint.nativeSnapshot(true);
+assert.equal(pages.length, 2);
+for (const p of pages) assert.match(p, /<style>\.kept\{color:red\}/, 'Each page of a saved PDF has the styles');
+
+console.log(
+  'PASS consent names the providers, old runs show, and first run, comparison, brief and saved PDF read right',
+);
 process.exit(0);

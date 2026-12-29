@@ -566,7 +566,7 @@
     const parts = [serialize(d)];
     for (const sh of sheets) {
       const fresh = document.implementation.createHTMLDocument('DeepDive planning appendix');
-      fresh.head.replaceChildren(...[...d.head.children].map((n) => fresh.importNode(n, true)));
+      fresh.head.replaceChildren(...[...d.head.childNodes].map((n) => fresh.importNode(n, true)));
       const extra =
         '@media print{.gs-print-document{break-before:auto!important;page-break-before:auto!important;display:block!important}.gs-p-ident{break-after:avoid;page-break-after:avoid}}';
       const main = fresh.createElement('main'),
