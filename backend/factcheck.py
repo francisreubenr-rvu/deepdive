@@ -559,6 +559,12 @@ def _optional_details(row, as_of):
         row.pop("unit")
 
 
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_WRITTEN_DATE = re.compile(
+    rf"\b(?:\d{{1,2}} {_MONTH}(?:,? \d{{4}})?|{_MONTH} (?:\d{{1,2}}(?:,? \d{{4}})?|\d{{4}}))\b", re.I
+)
+
+
 def _commercial(row, company, pages, names, as_of):
     relevant = [p for p in pages if about(company.get("name"), company.get("official_domain"), p)]
     why, hit = check_quote(row.get("quote"), relevant)
@@ -568,8 +574,12 @@ def _commercial(row, company, pages, names, as_of):
     mine = _name(company.get("name"))
     if not _mentions(mine, quote) and any(_mentions(_name(n), quote) for n in names if _name(n) != mine):
         return False
-    if _covered(quantities(row.get("text")), quantities(quote) & quantities(sentence) | quantities(as_of)):
-        return False
+    held = quantities(quote) & quantities(sentence) | quantities(as_of)
+    if _covered(quantities(row.get("text")), held):
+        # Often only the day it was said is missing from the quotation. The source's own words then stand alone.
+        if _covered(quantities(_WRITTEN_DATE.sub(" ", str(row.get("text")))), held):
+            return False
+        row["text"] = f"Reported about {company.get('name')}: \u201c{row['quote'].strip()}\u201d"
     if _Evidence(relevant, as_of).why(row.get("text", ""), names):
         return False
     for key in ("period", "measure_at", "statement_at", "recorded_at"):

@@ -222,6 +222,18 @@ class RestOfTheReport(unittest.TestCase):
         self.assertEqual([r['id'] for r in out['target']['commercial_observations']], ['C1'])
         self.assertIn('raised $20 million', out['evidence'][0]['observation'])
 
+    def test_a_date_missing_from_the_quotation_costs_the_wording_and_not_the_figure(self):
+        quote = 'The company raised $20 million in Series B funding'
+        row = {'id': 'C1', 'field': 'funding', 'source_ids': ['E1'], 'quote': quote}
+        rows = [
+            {**row, 'text': 'On November 20, 2031, Acme said it raised $20 million.'},
+            {**row, 'id': 'C2', 'text': 'On November 20, 2031, Acme said it raised $21 million.'},
+        ]
+        kept = bind(dossier(commercial_observations=rows))['target']['commercial_observations']
+        self.assertEqual([r['id'] for r in kept], ['C1'])
+        self.assertIn(quote, kept[0]['text'])
+        self.assertNotIn('2031', kept[0]['text'])
+
     def test_a_competitor_figure_is_checked_like_the_targets(self):
         good = {
             'id': 'C1',
