@@ -8,7 +8,7 @@ Built as a separate variant of Fieldwork 2.9. The disk image contains the native
 ## First launch
 1. Open `DeepDive.dmg`, drag DeepDive into Applications, and eject the disk image.
 2. Open DeepDive. If macOS presents an unverified-developer warning, inspect the publisher and use the individual app's Open Anyway option in System Settings → Privacy & Security if offered and permitted. Do not override an unexpected malware warning.
-3. In DeepDive → Settings, paste **your own** key for at least one AI provider: Groq (https://console.groq.com/keys), DeepSeek (https://platform.deepseek.com/api_keys), OpenAI (https://platform.openai.com/api-keys), Anthropic (https://platform.claude.com/settings/keys), Gemini (https://aistudio.google.com/apikey) or OpenRouter (https://openrouter.ai/settings/keys). A Tavily key from https://app.tavily.com/ is optional. Save, then quit and reopen DeepDive. (The disk image described above predates these choices and asks for Groq and Tavily; build from source for them.)
+3. In DeepDive → Settings, paste **your own** key for at least one AI provider: Groq (https://console.groq.com/keys), DeepSeek (https://platform.deepseek.com/api_keys), OpenAI (https://platform.openai.com/api-keys), Anthropic (https://platform.claude.com/settings/keys), Gemini (https://aistudio.google.com/apikey) or OpenRouter (https://openrouter.ai/settings/keys). A Tavily key from https://app.tavily.com/ is optional. Save, then quit and reopen DeepDive.
 4. In Workspace → Providers, order the providers, turn them on or off, pick a model for each and test each key. Set plans and spending limits with each provider. A key is not proof of free credits or prepaid balance, and the app does not inspect balances.
 5. Choose a research type, enter the topic/company and optional official website, and use the Research brief chatbox to add precise instructions. You can also list up to ten public HTTPS pages to read. The instructions are supplied to the planner and report writer, stored with the run and included in the report.
 6. Review the limits and the providers named in the consent line, approve, and run research. The progress view displays each stage, route outcome and request count. Saved reports retain citations, report exports and the separate Guesstimate overlay.
@@ -31,17 +31,23 @@ Built as a separate variant of Fieldwork 2.9. The disk image contains the native
 - **Limits** for each run: 12 AI calls (1 to 20), 8 web searches, 10 free-model attempts when free models are on, 24 pages opened. Planning may write up to 1,600 output tokens, a whole report up to 20,000 and a section up to 3,200. Where a model reasons before answering, plans and sections may use up to 4,000 more, and a whole report between 4,000 and 44,000 more depending on the provider (DeepSeek has the most). If a whole report still runs out of room, it is written in sections instead. These are request limits, not a dollar cap. Set account and daily limits with each provider.
 - **Free OpenCode models** are off unless you turn them on. When on, they are tried first for writing, as before: the bundled CLI runs in an isolated temporary workspace without accounts, plugins, credentials or shell tools, and each model's zero price is checked against the live catalog. **Some of them may keep what you type and use it to improve the model.** OpenCode lists what each one does at https://opencode.ai/docs/zen.
 - **Privacy.** Public-source excerpts and instructions are sent to the providers named in the consent line. Do not include confidential or private information in the brief. User data, report history and Keychain entries are separate from Fieldwork.
-- **Tried live.** On 29 December 2026 DeepSeek alone, with its own web search, wrote a full competitor report in six AI calls. Groq, OpenAI, Anthropic, Gemini, OpenRouter and Tavily follow their documentation and are tested against local stand-ins only.
+- **Tried live.** On 29 December 2026 DeepSeek alone, with its own web search, wrote full competitor reports, the last in five AI calls. Groq, OpenAI, Anthropic, Gemini, OpenRouter and Tavily follow their documentation and are tested against local stand-ins only.
 
 ## Features and boundaries
 Retains competitor, technical, lead-magnet and market-sizing report templates, source-linked factual dossiers, evidence review, manual public source retrieval, intelligence, versioned playbooks, charts, Guesstimate separation and native report export. Batch inference, previous paid DeepSeek synthesis, and pre-existing personal research examples are intentionally not available in this first standalone variant; they have not been silently routed through another paid provider. Research Director is hidden: it read facts by matching sentence patterns and missed most ordinary sentences. `SHOW_DIRECTOR` in `backend/workbench.py` brings it back, and saved investigations are kept. The underlying research and financial observations still need human verification.
 
 ## Verification receipt
-- 12 deterministic policy and actual local HTTP integration tests passed: free-only price gate, unknown-priced/cache-priced rejection, model-specific switching, shared quota detection and retry interval, explicit fallback, fallback disabled, Groq request cap, source binding and legacy provider rejection.
-- Browser walkthrough used synthetic provider responses: added two separate chat instructions, confirmed budget, started research through the real local HTTP API, opened the validated report, verified the brief, generated a PDF and native HTML snapshot, accessed the saved report, and checked 420/768/1280-pixel widths with no JavaScript runtime errors.
-- Live public OpenCode catalog returned nine models that met the strict zero-price filter. Actual isolated CLI requests to three promoted free models reached OpenCode and received the service's free usage limit response. The application distinguishes that shared restriction from an individual model failure. Successful external completion was not observed on this Mac, so external Groq/Tavily end-to-end inference still requires the friend's own keys and an approved first run.
-- Signed package backend and bundled interpreter/CLI checks passed in a clean temporary home with no prior reports or credentials. The DMG passed disk image verification; application signature and bundle identity were verified.
-- SHA-256 of DeepDive.dmg: c2b05cd83b6de17290321f02ee4444a5169d8a2b935e18cdc637db266f2fe635
+Disk image built on 29 December 2026 from commit 5990587.
+
+| Check | Result |
+|---|---|
+| SHA-256 of DeepDive.dmg | `492c847bce36f0a1b97edcfb207fa75a2d7f9b95aaba92ab23f808f20081eb1d` |
+| Disk image and app signature | Valid. Signed with an Apple Development certificate; Gatekeeper rejects it because it is not notarized |
+| Packaged engine in an empty home folder | Starts with no keys, no earlier reports and only the DeepDive engine |
+| Bundled Python and OpenCode | CPython 3.12.16 and OpenCode 2.5.1 start on arm64 |
+| Settings window | Opens; saving, replacing and removing test keys works in a test build |
+| Link clicks and window test (`--smoke`) | Fails: the test's simulated clicks were not received while the Mac's screen was locked. Run it again with the screen unlocked |
+| Live report | DeepSeek alone, with its own web search. Groq, OpenAI, Anthropic, Gemini, OpenRouter and Tavily have not been tried live |
 
 ## Provider references
 - OpenCode model list and price metadata: https://opencode.ai/docs/console/api/models/

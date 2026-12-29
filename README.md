@@ -6,8 +6,6 @@ A native macOS public-research workbench derived from Fieldwork. You bring your 
 
 The tested 1.0 disk image is for Apple Silicon, macOS 13 or later. It includes CPython and OpenCode and requires neither Codex nor a ChatGPT account. The local build was Apple Development signed and **not notarized**; a fresh build's signing status depends on available signing identity. See [installation instructions and release verification](DeepDive-Install-and-Release-Guide.md).
 
-The released image predates the provider choices described here; build from source to use them.
-
 In the app, paste a key for at least one provider in Settings, and a Tavily key if you want Tavily search. Each key is stored separately in Keychain; keys saved by earlier versions keep working. Set the order, the models and the free-model switch in Workspace, Providers, where each key can be tested with a request that spends no tokens. Review the limits and the provider names in the consent line before starting research. A run may make up to 12 AI calls by default (1 to 20). Providers and Tavily may charge; call limits are not dollar limits. Some free OpenCode models may keep what you type and use it to improve the model, so do not enter anything confidential while they are on; [OpenCode lists what each one does](https://opencode.ai/docs/zen). DeepSeek has been tested live: it searched and wrote a full competitor report with only its own key. The other providers and Tavily have been tested only against local stand-ins built from their documentation.
 
 ## Build from source
