@@ -7,11 +7,16 @@ import PDFKit
 
 // The same paper, ink and blue as the page (DESIGN.md).
 private enum FieldPalette {
-    static let paper=NSColor(srgbRed:0xF4/255,green:0xED/255,blue:0xDD/255,alpha:1)
-    static let ink=NSColor(srgbRed:0x21/255,green:0x1E/255,blue:0x19/255,alpha:1)
-    static let muted=NSColor(srgbRed:0x5A/255,green:0x53/255,blue:0x45/255,alpha:1)
-    static let blue=NSColor(srgbRed:0x1C/255,green:0x3F/255,blue:0x9E/255,alpha:1)
-    static func text(_ size:CGFloat,bold:Bool=false)->NSFont {NSFont(name:bold ? "Charter-Bold":"Charter-Roman",size:size) ?? .systemFont(ofSize:size,weight:bold ? .bold:.regular)}
+    static let paper=NSColor(srgbRed:0xF5/255,green:0xF1/255,blue:0xE8/255,alpha:1)
+    static let ink=NSColor(srgbRed:0x1F/255,green:0x21/255,blue:0x24/255,alpha:1)
+    static let muted=NSColor(srgbRed:0x55/255,green:0x56/255,blue:0x5A/255,alpha:1)
+    static let blue=NSColor(srgbRed:0x2B/255,green:0x5C/255,blue:0x94/255,alpha:1)
+    static func text(_ size:CGFloat,bold:Bool=false)->NSFont {NSFont(name:bold ? "AvenirNext-DemiBold":"AvenirNext-Regular",size:size) ?? .systemFont(ofSize:size,weight:bold ? .semibold:.regular)}
+    // New York, the system serif, for section headings.
+    static func heading(_ size:CGFloat)->NSFont {
+        let base=NSFont.systemFont(ofSize:size,weight:.semibold)
+        return base.fontDescriptor.withDesign(.serif).flatMap{NSFont(descriptor:$0,size:size)} ?? base
+    }
 }
 struct Policy {
     let port: Int
@@ -273,6 +278,9 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var prefsGuide:NSTextField?
     var currentDefault="deepdive"
     private var launchedKeys:Set<StoredKey>=[]
+    // Saved or removed since launch: the engine does not see it until DeepDive is reopened.
+    private var changedKeys:Set<StoredKey>=[]
+    private var prefsReopen:NSButton?
     var detectedPython:String?
     var backendPaths:[String]=[]
     let guideLinks=["https://www.python.org/downloads/macos/","https://opencode.ai/docs/","https://opencode.ai/docs/"]
@@ -426,7 +434,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     }
     func settingsCaption(_ value:String,size:CGFloat=13,bold:Bool=false)->NSTextField {
         let f=NSTextField(wrappingLabelWithString:value)
-        f.font=FieldPalette.text(size,bold:bold)
+        f.font=bold && size>=17 ? FieldPalette.heading(size):FieldPalette.text(size,bold:bold)
         f.textColor=bold ? FieldPalette.ink:FieldPalette.muted
         f.maximumNumberOfLines=0
         f.setContentCompressionResistancePriority(.required,for:.vertical)
@@ -442,6 +450,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         NSWorkspace.shared.open(u)
     }
     func refreshSecretStatus() {
+        var reopen = !changedKeys.isEmpty
         for kind in StoredKey.allCases {
             let saved:String
             let found=SettingsStore.status(kind)
@@ -450,18 +459,65 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             case errSecItemNotFound: saved="No key"
             default: saved="Keychain unavailable. Unlock the login keychain and try again."
             }
-            prefsKeyStatus[kind]?.stringValue=saved+(launchedKeys.contains(kind) ? ", in use, not tested":"")
+            if found==errSecSuccess && (changedKeys.contains(kind) || !launchedKeys.contains(kind)) {
+                prefsKeyStatus[kind]?.stringValue="Key saved. Reopen DeepDive to use it";reopen=true
+            } else {prefsKeyStatus[kind]?.stringValue=saved+(launchedKeys.contains(kind) ? ", in use, not tested":"")}
             if prefsDetail[kind]?.isHidden==true {prefsToggle[kind]?.title=found==errSecSuccess ? "Change":"Add key"}
         }
+        prefsReopen?.isHidden = !reopen
     }
     func dependencyReport()->String {
         let bundled = Bundle.main.resourceURL!.appendingPathComponent("OpenCode/opencode").path
         let opc = FileManager.default.isExecutableFile(atPath:bundled) || backendPaths.contains{FileManager.default.isExecutableFile(atPath:($0 as NSString).appendingPathComponent("opencode"))}
         return "Python runtime included. OpenCode: " + (opc ? "ready" : "not installed; free workers unavailable. Use the official OpenCode guide.")
     }
+    // A pasted key that is not saved yet is never thrown away without asking.
+    func windowShouldClose(_ sender:NSWindow)->Bool {
+        let unsaved=unsavedKeys()
+        guard sender === prefsWindow, !unsaved.isEmpty else{return true}
+        // After saving, the window stays open so that Reopen DeepDive now is seen.
+        askUnsaved(unsaved){[weak self] choice in if choice == .alertSecondButtonReturn {self?.prefsWindow?.close()}}
+        return false
+    }
+    private func unsavedKeys()->[StoredKey] {
+        StoredKey.allCases.filter{!(prefsKeys[$0]?.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ?? true)}
+    }
+    /// Applies the answer (Save keys, Discard, Cancel). True when none of these fields is left unsaved.
+    private func settle(_ kinds:[StoredKey],_ choice:NSApplication.ModalResponse)->Bool {
+        if choice == .alertFirstButtonReturn {
+            if kinds.count==1 {save(kinds[0])} else {saveSettings()}
+        } else if choice == .alertSecondButtonReturn {kinds.forEach{prefsKeys[$0]?.stringValue=""}}
+        let left=unsavedKeys()
+        return !kinds.contains{left.contains($0)}
+    }
+    private func askUnsaved(_ kinds:[StoredKey],then done:@escaping(NSApplication.ModalResponse)->Void) {
+        guard let w=prefsWindow,w.attachedSheet==nil else{return}
+        let a=NSAlert();a.messageText="Save the pasted "+kinds.map{$0.label}.joined(separator:", ")+(kinds.count==1 ? " key?":" keys?")
+        a.informativeText="Nothing is saved yet. Discard removes what you pasted."
+        a.addButton(withTitle:"Save keys");a.addButton(withTitle:"Discard");a.addButton(withTitle:"Cancel")
+        a.beginSheetModal(for:w){[weak self] choice in
+            guard let self,self.settle(kinds,choice) else{return}
+            done(choice)
+        }
+    }
+    @objc func confirmReopen() {
+        let unsaved=unsavedKeys()
+        if !unsaved.isEmpty {askUnsaved(unsaved){_ in};return}
+        guard let w=prefsWindow,w.attachedSheet==nil else{return}
+        let a=NSAlert();a.messageText="Reopen DeepDive now?";a.informativeText="Any research that is running will stop. Choose Cancel to let it finish first."
+        a.addButton(withTitle:"Cancel");a.addButton(withTitle:"Reopen")
+        a.beginSheetModal(for:w){[weak self] choice in if choice == .alertSecondButtonReturn {self?.reopen()}}
+    }
+    private func reopen() {
+        // A small shell outlives the app, waits for it to exit, then opens it again.
+        let p=Process();p.executableURL=URL(fileURLWithPath:"/bin/sh")
+        p.arguments=["-c","while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"","sh",String(getpid()),Bundle.main.bundlePath]
+        do {try p.run()} catch {prefsStatus?.stringValue="DeepDive could not reopen itself. Quit it and open it again.";return}
+        DispatchQueue.main.async {NSApp.terminate(nil)}
+    }
     func windowWillClose(_ notification:Notification) {
         if let closed=notification.object as? NSWindow, closed === prefsWindow {
-            prefsKeys.values.forEach{$0.stringValue=""};prefsKeys=[:];prefsKeyStatus=[:];prefsDetail=[:];prefsToggle=[:];prefsStatus=nil;prefsGuide=nil;prefsWindow=nil
+            prefsKeys.values.forEach{$0.stringValue=""};prefsKeys=[:];prefsKeyStatus=[:];prefsDetail=[:];prefsToggle=[:];prefsStatus=nil;prefsGuide=nil;prefsReopen=nil;prefsWindow=nil
         }
     }
     @objc func openSettings() {
@@ -481,7 +537,7 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         func spacer(){let l=NSBox();l.boxType = .separator;add(l,full:true)}
         func row(_ items:[NSView])->NSStackView{let bar=NSStackView(views:items);bar.orientation = .horizontal;bar.spacing=7;return bar}
         add(settingsCaption("Provider keys",size:20,bold:true))
-        add(settingsCaption("Add a key for any one provider, then quit DeepDive and open it again. Keys for Groq, Gemini and the others are billed or limited by that provider. With more than one, set the order and models in Workspace, Providers."),full:true)
+        add(settingsCaption("Add a key for any one provider, then reopen DeepDive. Keys for Groq, Gemini and the others are billed or limited by that provider. With more than one, set the order and models in Workspace, Providers."),full:true)
         for (index,kind) in StoredKey.allCases.enumerated() {
             spacer()
             if kind == .tavily {
@@ -508,7 +564,6 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             detail.isHidden = !(index==0 && StoredKey.allCases.allSatisfy{SettingsStore.status($0)==errSecItemNotFound})
             if !detail.isHidden {toggle.title="Hide"}
         }
-        refreshSecretStatus()
         spacer()
         add(settingsCaption("On this Mac",size:17,bold:true))
         let deps=settingsCaption(dependencyReport());prefsGuide=deps;add(deps,full:true)
@@ -516,7 +571,9 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         add(row([guideButton("Python ↗",0),guideButton("OpenCode v2 ↗",2)]))
         spacer()
         let note=settingsCaption("Keys are stored only in this Mac’s Keychain and never shown again. Saving sends no request and never interrupts a running job.");prefsStatus=note;add(note,full:true)
-        let save=NSButton(title:"Save all entered keys",target:self,action:#selector(saveSettings));save.bezelStyle = .rounded; save.bezelColor=FieldPalette.blue;save.keyEquivalent="\r";add(save)
+        let reopenButton=NSButton(title:"Reopen DeepDive now",target:self,action:#selector(confirmReopen));reopenButton.bezelStyle = .rounded;prefsReopen=reopenButton;add(reopenButton)
+        let save=NSButton(title:"Save all entered keys",target:self,action:#selector(saveSettings));save.bezelStyle = .rounded; save.bezelColor=FieldPalette.ink;save.keyEquivalent="\r";add(save)
+        refreshSecretStatus()
         prefsWindow=w;w.makeKeyAndOrderFront(nil)
         if prefsDetail[.groq]?.isHidden==false {w.makeFirstResponder(prefsKeys[.groq])}
     }
@@ -533,9 +590,14 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             guard SettingsStore.store(raw,kind)==errSecSuccess else {
                 prefsStatus?.stringValue="Could not save "+kind.label+". Previously saved keys remain saved. Unlock Keychain and retry.";refreshSecretStatus();return
             }
-            field.stringValue=""
+            field.stringValue="";changedKeys.insert(kind)
         }
-        refreshSecretStatus();prefsStatus?.stringValue="Keys saved on this Mac. Quit and reopen DeepDive to apply them. No request was sent."
+        refreshSecretStatus();prefsStatus?.stringValue="Keys saved on this Mac. Reopen DeepDive to use them. No request was sent."
+        if !entered.isEmpty {showReopen()}
+    }
+    private func showReopen() {
+        guard let b=prefsReopen else{return}
+        b.superview?.layoutSubtreeIfNeeded();b.scrollToVisible(b.bounds)
     }
     @objc func toggleKey(_ sender:NSButton) {
         let kind=StoredKey.allCases[sender.tag]
@@ -543,7 +605,10 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         detail.isHidden.toggle()
         if detail.isHidden {
             // A closed row never keeps an unsaved key that "Save all" would then store unseen.
-            prefsKeys[kind]?.stringValue="";refreshSecretStatus()
+            if unsavedKeys().contains(kind) {
+                detail.isHidden=false
+                askUnsaved([kind]){[weak self] _ in detail.isHidden=true;self?.refreshSecretStatus()}
+            } else {prefsKeys[kind]?.stringValue="";refreshSecretStatus()}
         } else {sender.title="Hide";prefsWindow?.makeFirstResponder(prefsKeys[kind])}
     }
     @objc func saveOneKey(_ sender:NSButton) {save(StoredKey.allCases[sender.tag])}
@@ -552,7 +617,8 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let raw=field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !raw.isEmpty,validKey(raw) else{prefsKeyStatus[kind]?.stringValue="Enter one new "+kind.label+" key without spaces. Your saved key is unchanged.";return}
         guard SettingsStore.store(raw,kind)==errSecSuccess else{prefsKeyStatus[kind]?.stringValue="The key was not saved. Unlock the login keychain and try again.";return}
-        field.stringValue="";refreshSecretStatus();prefsKeyStatus[kind]?.stringValue=kind.label+" key saved on this Mac. Quit and reopen after current jobs finish. No request was sent."
+        field.stringValue="";changedKeys.insert(kind);refreshSecretStatus()
+        prefsStatus?.stringValue=kind.label+" key saved on this Mac. Reopen DeepDive to use it. No request was sent.";showReopen()
     }
     @objc func openKeyPage(_ sender:NSButton) {
         if let u=URL(string:StoredKey.allCases[sender.tag].keyPage) {NSWorkspace.shared.open(u)}
@@ -565,9 +631,9 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         a.beginSheetModal(for:w){[weak self] choice in
             guard let self,choice == .alertSecondButtonReturn else{return}
             guard SettingsStore.remove(kind)==errSecSuccess else {self.prefsKeyStatus[kind]?.stringValue="Keychain could not remove this key. Unlock the login keychain and try again.";return}
-            self.prefsKeys[kind]?.stringValue=""
+            self.prefsKeys[kind]?.stringValue="";self.changedKeys.insert(kind)
             self.refreshSecretStatus()
-            self.prefsKeyStatus[kind]?.stringValue="Saved key removed. Quit and reopen after current jobs finish."
+            self.prefsKeyStatus[kind]?.stringValue="Saved key removed. Reopen DeepDive to stop using it."
         }
     }
     func ready(_ newPort:Int) {
@@ -583,6 +649,12 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        let unsaved=unsavedKeys()
+        if !unsaved.isEmpty {
+            prefsWindow?.makeKeyAndOrderFront(nil)
+            askUnsaved(unsaved){_ in NSApp.terminate(nil)}
+            return .terminateCancel
+        }
         pdfSaver.shutdown()
         guard let p=child,p.isRunning else {return .terminateNow}
         finishing=true
@@ -621,8 +693,21 @@ final class Shell: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let blankPreserved=saved(.groq)=="test-only-groq" && saved(.tavily)=="test-only-tavily-2"
         let removedOne=SettingsStore.remove(.groq)==errSecSuccess && SettingsStore.status(.groq)==errSecItemNotFound && saved(.tavily)=="test-only-tavily-2"
         let removedBoth=SettingsStore.remove(.tavily)==errSecSuccess && SettingsStore.status(.tavily)==errSecItemNotFound
+        // The answers to the unsaved-key question, without showing it.
+        prefsWindow?.close();openSettings()
+        guard let pasted=prefsKeys[.groq],let reopenButton=prefsReopen,let open=prefsWindow else{return false}
+        let nothingToAsk=unsavedKeys().isEmpty && windowShouldClose(open)
+        pasted.stringValue="test-only-pasted"
+        let kept=unsavedKeys()==[.groq] && !settle([.groq],.alertThirdButtonReturn) && pasted.stringValue=="test-only-pasted" && saved(.groq)==nil
+        let discarded=settle([.groq],.alertSecondButtonReturn) && pasted.stringValue=="" && saved(.groq)==nil
+        pasted.stringValue="bad value"
+        let refused = !settle([.groq],.alertFirstButtonReturn) && saved(.groq)==nil
+        pasted.stringValue="test-only-pasted"
+        let stored=settle([.groq],.alertFirstButtonReturn) && saved(.groq)=="test-only-pasted" && !reopenButton.isHidden
+            && prefsKeyStatus[.groq]?.stringValue=="Key saved. Reopen DeepDive to use it"
+        let asked=nothingToAsk && kept && discarded && refused && stored && SettingsStore.remove(.groq)==errSecSuccess
         prefsWindow?.close()
-        return openClean && savedOne && rejectedOne && rejectedBoth && savedBoth && cleanReopen && blankPreserved && removedOne && removedBoth
+        return openClean && savedOne && rejectedOne && rejectedBoth && savedBoth && cleanReopen && blankPreserved && removedOne && removedBoth && asked
     }
     func fixtureClick(_ id:String, attempts:Int=2,_ completion:@escaping ()->Void) {
         let count=smokeEvents.count

@@ -498,14 +498,72 @@ class Settings(unittest.TestCase):
 
     def test_a_bad_key_is_explained_in_plain_words(self):
         for status, words in ((401, 'rejected'), (400, 'refused'), (402, 'no credit'), (500, 'could not be reached')):
-            with keys('gemini'), Fake(lambda *a: (status, {'error': 'secret detail'}, {})):
-                out = providers.check_key('gemini')
+            with keys('groq'), Fake(lambda *a: (status, {'error': 'secret detail'}, {})):
+                out = providers.check_key('groq')
             self.assertFalse(out['ok'])
             self.assertIn(words, out['reason'])
             self.assertNotIn('secret', json.dumps(out))
         with keys(), Fake(ok) as fake:
             self.assertIn('No key', providers.check_key('groq')['reason'])
         self.assertEqual(fake.seen, [])
+
+
+class Google(unittest.TestCase):
+    """Google says why it refused a key. We answer in our own words, and repeat neither its words nor the key."""
+
+    CASES = (
+        (400, 'Please pass a valid API key', '', 'not valid'),
+        (400, 'Invalid Auth key.', '', 'not valid'),
+        (400, 'x', 'API_KEY_INVALID', 'not valid'),
+        (401, 'x', '', 'can take a minute'),
+        (402, 'x', '', 'prepaid credit'),
+        (403, 'x', 'API_KEY_ANDROID_APP_BLOCKED', 'Android app'),
+        (403, 'x', 'API_KEY_SERVICE_BLOCKED', 'other services'),
+        (403, 'x', 'API_KEY_HTTP_REFERRER_BLOCKED', 'website'),
+        (403, 'x', 'SERVICE_DISABLED', 'API is off'),
+        (403, 'FREE_TIER_VERIFICATION_REQUIRED', '', 'Verify a phone'),
+        (403, 'Your API key was reported as leaked.', '', 'leaked'),
+        (403, 'This API method requires billing to be enabled.', '', 'billing problem'),
+        (403, 'Your project has been denied access.', '', 'another project'),
+        (403, 'x', '', 'AIza key'),
+    )
+
+    def fail(self, status, message, reason, listed=False):
+        error = {'code': status, 'message': message + ' PROVIDER-TEXT test-only-gemini', 'status': 'X'}
+        if reason:
+            error['details'] = [{'reason': reason}]
+        value = [{'error': error}] if listed else {'error': error}
+        return lambda *a: (status, value, {})
+
+    def test_each_cause_gets_its_own_sentence(self):
+        for listed in (False, True):
+            for status, message, reason, words in self.CASES:
+                with self.subTest(words, listed=listed), keys('gemini'):
+                    with Fake(self.fail(status, message, reason, listed)):
+                        out = providers.check_key('gemini')
+                        with self.assertRaises(providers.Refused) as caught:
+                            providers.send('gemini', MODELS['gemini'], 'SYS', 'ASK', 900, 'low', 5, lambda: False)
+                    self.assertIs(type(caught.exception), providers.NoCredit if status == 402 else providers.BadKey)
+                    self.assertTrue(caught.exception.lasting)
+                    self.assertEqual(out['reason'], str(caught.exception))
+                    self.assertIn(words, out['reason'])
+                    for leak in ('PROVIDER-TEXT', 'test-only-gemini'):
+                        self.assertNotIn(leak, json.dumps(out))
+
+    def test_an_ordinary_bad_request_is_not_called_a_bad_key(self):
+        with keys('gemini'), Fake(self.fail(400, 'Unknown field.', '')):
+            with self.assertRaises(providers.Refused) as caught:
+                providers.send('gemini', MODELS['gemini'], 'SYS', 'ASK', 900, 'low', 5, lambda: False)
+        self.assertIs(type(caught.exception), providers.Refused)
+
+    def test_an_unreadable_explanation_still_refuses_the_key(self):
+        for value in ('<html>', [], {'error': 'text'}, {'error': {'details': 5}}):
+            with self.subTest(str(value)), keys('gemini'), Fake(lambda *a: (403, value, {})):
+                self.assertIn('Google refused access', providers.check_key('gemini')['reason'])
+
+    def test_no_other_providers_words_are_read(self):
+        with keys('groq'), Fake(self.fail(400, 'Please pass a valid API key', 'API_KEY_INVALID')):
+            self.assertIn('refused the request', providers.check_key('groq')['reason'])
 
 
 class WriteRoom(unittest.TestCase):
@@ -529,6 +587,7 @@ class Credentials(unittest.TestCase):
             'sk-or-v1-0123456789abcdef0123456789abcdef',
             'AIza' + 'Sy' + run_ + 'Zz9Yy8',
             'sk-proj-' + run_,
+            'AQ.' + run_,
         ):
             with self.subTest(text[:6]):
                 self.assertTrue(credentials.found('Acme ' + text))
@@ -539,7 +598,13 @@ class Credentials(unittest.TestCase):
                 self.assertTrue(credentials.found('Compare Acme short-word'), name)
 
     def test_names_are_still_accepted(self):
-        for name in ('SK-II', 'SK-Or Holdings', 'sk-ant-colony-optimisation-research-methods', 'Aizawa Group'):
+        for name in (
+            'SK-II',
+            'SK-Or Holdings',
+            'sk-ant-colony-optimisation-research-methods',
+            'Aizawa Group',
+            'AQ. The',
+        ):
             self.assertFalse(credentials.found(name), name)
 
 

@@ -1,7 +1,7 @@
 """The AI providers a person can bring a key for: one table, one transport, one settings file.
 
 Hosts and paths are fixed here and never taken from input, so a key only ever goes to its own provider.
-Provider error bodies are never read."""
+Provider error bodies are never shown. Only Google's is read, to pick one of our own sentences."""
 
 import datetime
 import email.utils
@@ -49,7 +49,7 @@ class Refused(EngineError):
 
 
 class BadKey(Refused):
-    """HTTP 401 or 403."""
+    """HTTP 401 or 403, or Google's HTTP 400 for a key it does not know."""
 
     lasting = True
 
@@ -92,6 +92,23 @@ LONGEST_WAIT = 120
 MAX_RESPONSE = 2_000_000
 # A provider's model list is larger than any answer.
 MAX_LIST = 8_000_000
+MAX_ERROR = 16_000
+GOOGLE = 'generativelanguage.googleapis.com'
+NEW_KEY = 'Make a new key at aistudio.google.com/apikey'
+GOOGLE_BLOCKS = {
+    'API_KEY_ANDROID_APP_BLOCKED': (
+        f'Google says this key is limited to an Android app. {NEW_KEY}, or remove that limit in Google Cloud.'
+    ),
+    'API_KEY_SERVICE_BLOCKED': (
+        f'Google says this key is limited to other services. {NEW_KEY}, or allow the Gemini API for it in Google Cloud.'
+    ),
+    'API_KEY_HTTP_REFERRER_BLOCKED': (
+        f'Google says this key is limited to a website. {NEW_KEY}, or remove that limit in Google Cloud.'
+    ),
+    'SERVICE_DISABLED': (
+        f"Google says the Gemini API is off for this key's project. Turn it on in Google Cloud, or {NEW_KEY.lower()}."
+    ),
+}
 MAYBE_BILLED = ' The request may have been billed, so it was not sent again.'
 MODEL_ID = re.compile(r'^[a-z0-9][a-z0-9._:/-]{1,100}$')
 NOT_TEXT = ('whisper', 'tts', 'guard', 'embedding')
@@ -248,9 +265,56 @@ def seconds_until(retry_after):
         return None
 
 
-def check_status(host, code, retry_after=None):
+def google_problem(code, body):
+    """Our sentence for Google's error, or None to treat it like any other provider's. Google's words are never kept."""
+    try:
+        data = json.loads(body)
+        error = (data[0] if isinstance(data, list) else data)['error']
+        message = str(error.get('message', '')).lower()
+        reasons = {str(d.get('reason')) for d in _dicts(error.get('details'))}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+        message, reasons = '', set()
+    if code == 400:
+        words = ('valid api key', 'api key not valid', 'invalid auth key', 'api key expired')
+        if 'API_KEY_INVALID' in reasons or any(w in message for w in words):
+            return f'Google says this key is not valid. Copy the whole key, or {NEW_KEY.lower()}.'
+        return None
+    if code == 402:
+        return 'Google says there is no prepaid credit left. Add credit in Google AI Studio.'
+    if code not in (401, 403):
+        return None
+    for reason, sentence in GOOGLE_BLOCKS.items():
+        if reason in reasons:
+            return sentence
+    if 'FREE_TIER_VERIFICATION_REQUIRED' in reasons or 'free_tier_verification_required' in message:
+        return 'Google wants this account verified. Verify a phone number or set up billing in Google AI Studio.'
+    if 'leaked' in message:
+        return f'Google blocked this key because it was reported leaked. Delete it. {NEW_KEY}.'
+    if 'BILLING_DISABLED' in reasons or 'billing' in message:
+        return "Google reports a billing problem on this key's project. Check billing in Google AI Studio."
+    if 'denied' in message and 'project' in message:
+        return "Google denied this key's project access. Make a key in another project, or contact Google support."
+    if code == 401:
+        return f'Google did not accept this key. A new key can take a minute to work: test again. If not, {NEW_KEY.lower()}.'
+    return f'Google refused access for this key. {NEW_KEY}. An older AIza key must be restricted to the Gemini API.'
+
+
+def error_body(host, r):
+    """The start of Google's explanation of a failure. Nothing is read from other providers."""
+    if host != GOOGLE or r.status == 200:
+        return b''
+    try:
+        return r.read(MAX_ERROR)
+    except (OSError, http.client.HTTPException):
+        return b''
+
+
+def check_status(host, code, retry_after=None, body=b''):
     if code == 200:
         return
+    problem = google_problem(code, body) if host == GOOGLE else None
+    if problem:
+        raise (NoCredit if code == 402 else BadKey)(problem)
     if code in (401, 403):
         raise BadKey(host + ' rejected authentication or access.')
     if code == 402:
@@ -318,7 +382,7 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
         r = conn.getresponse()
         limit = token_limit(r.getheader('x-ratelimit-limit-tokens'))
         try:
-            check_status(host, r.status, r.getheader('retry-after'))
+            check_status(host, r.status, r.getheader('retry-after'), error_body(host, r))
         except EngineError as exc:
             exc.tpm = limit
             raise
@@ -346,7 +410,7 @@ def get_json(host, path, send_headers, timeout=15):
     try:
         conn.request('GET', path, None, {'Accept': 'application/json', 'User-Agent': 'DeepDive/1.0'} | send_headers)
         r = conn.getresponse()
-        check_status(host, r.status, r.getheader('retry-after'))
+        check_status(host, r.status, r.getheader('retry-after'), error_body(host, r))
         blob = r.read(MAX_LIST + 1)
         if len(blob) > MAX_LIST:
             raise EngineError(host + ' sent a list that is too large.')
@@ -549,11 +613,15 @@ def check_key(pid):
         if 'check' in p:
             get_json(p['host'], p['check'], headers(pid))
         listed = get_json(p['host'], p['models'], headers(pid))
-    except BadKey:
-        reason = p['label'] + ' rejected this key.'
-    except NoCredit:
+    except BadKey as exc:
+        # Google's refusals already carry our sentence for the cause.
+        reason = str(exc) if p['host'] == GOOGLE else p['label'] + ' rejected this key.'
+    except NoCredit as exc:
         reason = (
-            p['label'] + ' says there is no credit left on this account. Add credit there, or use another provider.'
+            str(exc)
+            if p['host'] == GOOGLE
+            else p['label']
+            + ' says there is no credit left on this account. Add credit there, or use another provider.'
         )
     except RateLimited:
         reason = p['label'] + ' is rate limiting this key. Try again later.'
