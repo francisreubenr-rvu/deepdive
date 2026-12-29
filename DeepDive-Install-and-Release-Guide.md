@@ -37,11 +37,11 @@ Built as a separate variant of Fieldwork 2.9. The disk image contains the native
 Retains competitor, technical, lead-magnet and market-sizing report templates, source-linked factual dossiers, evidence review, manual public source retrieval, intelligence, versioned playbooks, charts, Guesstimate separation and native report export. Batch inference, previous paid DeepSeek synthesis, and pre-existing personal research examples are intentionally not available in this first standalone variant; they have not been silently routed through another paid provider. Research Director is hidden: it read facts by matching sentence patterns and missed most ordinary sentences. `SHOW_DIRECTOR` in `backend/workbench.py` brings it back, and saved investigations are kept. The underlying research and financial observations still need human verification.
 
 ## Verification receipt
-Disk image built on 29 December 2026 from commit 5990587.
+Disk image built on 29 December 2026 from commit 17a08a1.
 
 | Check | Result |
 |---|---|
-| SHA-256 of DeepDive.dmg | `492c847bce36f0a1b97edcfb207fa75a2d7f9b95aaba92ab23f808f20081eb1d` |
+| SHA-256 of DeepDive.dmg | `d04b54a1a286cc45d0f21554212dda5c73e8ef06c92a4985333beff7f2a5f20b` |
 | Disk image and app signature | Valid. Signed with an Apple Development certificate; Gatekeeper rejects it because it is not notarized |
 | Packaged engine in an empty home folder | Starts with no keys, no earlier reports and only the DeepDive engine |
 | Bundled Python and OpenCode | CPython 3.12.16 and OpenCode 2.5.1 start on arm64 |
