@@ -426,6 +426,52 @@ const STATE_NAMES = {
   clarification: 'Needs more detail',
   interrupted: 'Interrupted',
 };
+// Asks in the row itself: the app's web view may not show a browser dialog.
+function deletable(row, j, removed) {
+  const open = row.querySelector('button');
+  const del = E('button', 'Delete', 'sample row-delete');
+  del.type = 'button';
+  del.setAttribute('aria-label', 'Delete the ' + (j.state === 'ready' ? 'report' : 'run') + ' on ' + j.company);
+  const ask = E('div', null, 'row-confirm');
+  ask.setAttribute('role', 'group');
+  ask.hidden = true;
+  const question = E(
+    'p',
+    'Delete the ' + (j.state === 'ready' ? 'report' : 'run') + ' on ' + j.company + '? This cannot be undone.',
+  );
+  question.id = 'confirm-' + j.id;
+  ask.setAttribute('aria-labelledby', question.id);
+  const yes = E('button', j.state === 'ready' ? 'Delete report' : 'Delete run', 'secondary danger'),
+    keep = E('button', 'Keep', 'secondary'),
+    error = E('p', null, 'error-text');
+  yes.type = keep.type = 'button';
+  error.setAttribute('role', 'alert');
+  append(ask, question, yes, keep, error);
+  const show = (asking) => {
+    ask.hidden = !asking;
+    open.hidden = del.hidden = asking;
+    error.textContent = '';
+    (asking ? keep : del).focus();
+  };
+  del.onclick = () => show(true);
+  keep.onclick = () => show(false);
+  ask.onkeydown = (e) => {
+    if (e.key === 'Escape') show(false);
+  };
+  yes.onclick = async () => {
+    yes.disabled = true;
+    try {
+      await api('/api/runs/' + j.id + '/remove', {});
+      if (current?.id === j.id) current = null;
+      removed();
+    } catch (e) {
+      error.textContent = e.message;
+      yes.disabled = false;
+    }
+  };
+  append(row, del, ask);
+  return row;
+}
 function jobRow(j) {
   const ready = j.state === 'ready';
   const btn = E('button', ready ? 'View report' : 'View status', 'secondary');
@@ -459,8 +505,8 @@ async function historyList() {
   const list = $('#history-list');
   list.replaceChildren();
   try {
-    const jobs = await api('/api/runs'),
-      input = $('#report-search');
+    let jobs = await api('/api/runs');
+    const input = $('#report-search');
     const draw = () => {
       list.replaceChildren();
       const q = input.value.trim().toLowerCase();
@@ -468,7 +514,19 @@ async function historyList() {
       $('#report-count').textContent = found.length + (found.length === 1 ? ' run' : ' runs');
       if (found.length) {
         const rows = E('ul', null, 'report-list');
-        rows.append(...found.map(jobRow));
+        rows.append(
+          ...found.map((j, i) => {
+            const row = jobRow(j);
+            if (['queued', 'running'].includes(j.state)) return row;
+            return deletable(row, j, () => {
+              jobs = jobs.filter((x) => x !== j);
+              draw();
+              // Focus stays where the row was.
+              const next = list.querySelectorAll('.list-row')[i] || list.querySelector('.list-row:last-child');
+              (next?.querySelector('button') || input).focus();
+            });
+          }),
+        );
         list.append(rows);
       } else
         list.append(
@@ -1276,6 +1334,26 @@ function render(d, id) {
     if (p.positioning_terms.length) det.append(E('h4', 'Positioning terms'));
     for (const t of p.positioning_terms)
       det.append(append(E('p'), E('strong', t.term), E('span', ' · ' + t.type, 'meta'), cites(t)));
+    // The target's figures have their own section above.
+    if (pi && p.commercial_observations?.length) {
+      det.append(
+        E('h4', 'Reported commercial context'),
+        E('p', 'As reported by the source. Not fiscal revenue or contract value.', 'meta'),
+      );
+      for (const x of p.commercial_observations) {
+        const measure = String(x.field || 'figure').replaceAll('_', ' ');
+        det.append(
+          entry(
+            measure.charAt(0).toUpperCase() + measure.slice(1),
+            x.text,
+            [String(x.status || '').replaceAll('_', ' '), x.scope, x.as_of && 'As of ' + x.as_of]
+              .filter(Boolean)
+              .join(' · '),
+            { evidence_ids: x.source_ids },
+          ),
+        );
+      }
+    }
     if (p.social_posts?.length) {
       det.append(E('h4', 'Captured publications'));
       for (const x of p.social_posts) {

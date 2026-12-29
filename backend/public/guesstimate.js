@@ -243,10 +243,9 @@ function gsProject(d, format, revision, topic, subject) {
     for (const [ei, ent] of [d.target, ...gsArr(d.peers)].entries()) {
       const entid = 'report-entity-' + ei;
       addEnt(entid, ent?.name || headline);
-      if (ei === 0)
-        for (const item of gsArr(ent?.commercial_observations))
-          if (item && typeof item === 'object')
-            addClaim({ ...item, id: 'commercial-' + ei + '-' + String(item.id || ''), entity_id: entid });
+      for (const item of gsArr(ent?.commercial_observations))
+        if (item && typeof item === 'object')
+          addClaim({ ...item, id: 'commercial-' + ei + '-' + String(item.id || ''), entity_id: entid });
       for (const [idx, [field, f]] of Object.entries(ent?.facts || {}).entries()) {
         if (!f || typeof f !== 'object') continue;
         addClaim({
@@ -578,45 +577,6 @@ function gsReviewEvidence(mapping, result, projection, selected, apply, skip, se
   const rangeLabel = gsLabel('Range input for scenario', end);
   choices.append(gsLabel('Scale candidate to use', s), rangeLabel, gsLabel('Cohort candidate to use', co));
   place.append(choices);
-  const simple = options.scale.filter(
-    (c) =>
-      c.kind === 'scale' &&
-      c.eligibility === 'reviewable' &&
-      gsNumber(c.low) !== null &&
-      gsNumber(c.low) === gsNumber(c.high) &&
-      c.id === recommended.scale_id,
-  );
-  let quick = null;
-  if (
-    simple.length === 1 &&
-    options.scale.filter((c) => c.kind === 'scale').length === 1 &&
-    !all.some((c) => c.eligibility === 'conflict') &&
-    !applied.scale_id &&
-    !applied.cohort_id
-  ) {
-    const c = simple[0];
-    const q = gsBox('gs-quick');
-    q.append(
-      E('strong', 'Use the reported company scale only'),
-      E(
-        'p',
-        c.label +
-          ' · ' +
-          gsBounds([c.low, c.high], c.unit) +
-          ' · ' +
-          c.period +
-          '. No product amount, buyer count or cross-period alignment is included. Clicking confirms that you reviewed this scope as a planning assumption, not a factual contract.',
-        'gs-note',
-      ),
-    );
-    quick = gsBtn(
-      'Use reviewed company scale',
-      () => apply({ context_digest: mapping.context_digest, acknowledge_scope: true, scale_id: c.id }),
-      'primary',
-    );
-    q.append(quick);
-    place.insertBefore(q, choices);
-  }
   const [line, ok] = check('I reviewed the source, date, unit and scope. Apply this only as a planning assumption.');
   const [aligned, agree] = check(
     'Assume the selected buyer group covers the same scope and period as this scenario. This is not independently established.',
@@ -658,7 +618,6 @@ function gsReviewEvidence(mapping, result, projection, selected, apply, skip, se
       agree.checked = false;
       selectionDirty();
     }
-    if (quick) go.className = 'secondary';
     go.disabled = !ok.checked || (!s.value && !co.value) || (co.value && !agree.checked) || (range && !end.value);
     notes.textContent =
       (applied.scale_id || applied.cohort_id
@@ -751,22 +710,8 @@ function gsSession(panel, ctx, alive) {
         ? choices.find((e) => e.name === projection?.report_context.subject)?.name || ''
         : projection?.report_context.subject || name;
   panel.replaceChildren();
-  const title = E('h2', 'Planning scenarios'),
-    intro = E(
-      'p',
-      ordinary
-        ? 'Build a separate planning scenario for ' +
-            name +
-            '. Review the report’s cited public evidence before applying a company or product-line input. No source claim or prior estimate is rewritten.'
-        : 'Separate reported business scale from the annual amounts a customer actually committed. Shaded ranges below describe assumptions, not a forecast.',
-      'gs-deck',
-    );
-  panel.append(title, intro);
   const mast = gsBox('gs-mast');
-  mast.append(
-    E('strong', name),
-    E('p', 'Custom topic · starts in normalized planning units unless a USD budget is supplied.', 'gs-note'),
-  );
+  mast.append(E('h2', 'Guesstimate'));
   panel.append(mast);
   const subjectChoice = E('select');
   if (choices.length > 1) {
@@ -774,9 +719,10 @@ function gsSession(panel, ctx, alive) {
     const labels = [...new Set(choices.map((e) => e.name))];
     for (const l of labels) subjectChoice.append(intelOpt(l, l));
     subjectChoice.value = subjectName;
-    mast.append(gsLabel('Report subject for source mapping', subjectChoice));
+    mast.append(gsLabel('Company', subjectChoice));
   }
   const form = E('form', null, 'gs-form'),
+    answer = gsBox('gs-answer-place'),
     summary = gsBox('gs-summary'),
     charts = gsBox('gs-charts'),
     msg = gsBox('gs-msg'),
@@ -784,7 +730,8 @@ function gsSession(panel, ctx, alive) {
   msg.setAttribute('aria-live', 'polite');
   msg.setAttribute('aria-atomic', 'true');
   const mappingBox = gsBox('gs-mapping');
-  panel.append(mappingBox, summary, form, msg, charts, exportBox);
+  const working = gsDetails('Evidence and full working', mappingBox, summary, charts, exportBox);
+  panel.append(answer, msg, form, working);
   let rev = 0,
     current = null,
     request = null,
@@ -814,6 +761,7 @@ function gsSession(panel, ctx, alive) {
     edits = true;
     request = null;
     current = null;
+    answer.replaceChildren();
     summary.replaceChildren();
     charts.replaceChildren();
     mappingBox.replaceChildren();
@@ -834,6 +782,7 @@ function gsSession(panel, ctx, alive) {
     current = null;
     request = null;
     mappingBox.replaceChildren();
+    answer.replaceChildren();
     summary.replaceChildren();
     charts.replaceChildren();
     exportBox.replaceChildren();
@@ -941,6 +890,7 @@ function gsSession(panel, ctx, alive) {
     reviewed = false;
     mappingBox.replaceChildren();
     setPrint('dirty', { reason: 'Changed topic or company.' });
+    answer.replaceChildren();
     summary.replaceChildren();
     form.replaceChildren();
     charts.replaceChildren();
@@ -1004,7 +954,7 @@ function gsSession(panel, ctx, alive) {
     const cfit = gsBox('gs-fields');
     cfit.append(gsLabel('Comparable deal volume', e.vol), gsLabel('Comparable rate reference', e.comp));
     const adv = gsDetails(
-      'Inspect or edit scenario assumptions',
+      'Change the assumptions',
       fit,
       sectFold,
       buyerFold,
@@ -1154,6 +1104,7 @@ function gsSession(panel, ctx, alive) {
       rev++;
       current = null;
       request = null;
+      answer.replaceChildren();
       summary.replaceChildren();
       charts.replaceChildren();
       mappingBox.replaceChildren();
@@ -1176,6 +1127,7 @@ function gsSession(panel, ctx, alive) {
     setPrint('pending', { request: b, generation: call });
     editor.recalc.disabled = true;
     mappingBox.replaceChildren();
+    answer.replaceChildren();
     summary.replaceChildren();
     gsLive(msg, 'Recomputing compatible bounds and checking the selected assumptions…');
     charts.replaceChildren();
@@ -1204,20 +1156,21 @@ function gsSession(panel, ctx, alive) {
       }
       if ([...e.comp.options].some((o) => o.value === compVal)) e.comp.value = compVal;
       let mustReview = false;
+      const apply = (pick) => {
+        selected = pick;
+        reviewed = true;
+        editor.budget.value = '';
+        if (pick.cohort_id) editor.buyers.value = '';
+        invalidate();
+        run();
+      };
 
       const review = gsReviewEvidence(
         result.mapping,
         result,
         projection,
         selected,
-        (pick) => {
-          selected = pick;
-          reviewed = true;
-          editor.budget.value = '';
-          if (pick.cohort_id) editor.buyers.value = '';
-          invalidate();
-          run();
-        },
+        apply,
         () => {
           selected = null;
           reviewed = true;
@@ -1231,6 +1184,7 @@ function gsSession(panel, ctx, alive) {
           edits = true;
           current = null;
           request = null;
+          answer.replaceChildren();
           summary.replaceChildren();
           charts.replaceChildren();
           exportBox.replaceChildren();
@@ -1241,23 +1195,24 @@ function gsSession(panel, ctx, alive) {
       mappingBox.replaceChildren(review);
       mustReview = !!review.querySelector('.gs-review-actions') && !reviewed;
 
-      renderGSResult(
-        result,
-        b,
-        summary,
-        charts,
-        (opts) => {
-          e.share.value = String(opts);
-          invalidate();
-          run();
-        },
-        (mix) => {
-          for (const [key, input] of Object.entries(e.sectors))
-            input.value = Object.hasOwn(mix, key) ? String(mix[key]) : '';
-          invalidate();
-          run();
-        },
+      const mix = (shares) => {
+        for (const [key, input] of Object.entries(e.sectors))
+          input.value = Object.hasOwn(shares, key) ? String(shares[key]) : '';
+        invalidate();
+        run();
+      };
+      answer.replaceChildren(
+        gsAnswer(result, subjectName, {
+          apply,
+          mix,
+          share: (v) => {
+            e.share.value = String(v);
+            invalidate();
+            run();
+          },
+        }),
       );
+      renderGSResult(result, b, summary, charts, mix);
       if (mustReview) {
         exportBox.replaceChildren(
           E(
@@ -1295,6 +1250,7 @@ function gsSession(panel, ctx, alive) {
         current = null;
         request = null;
         setPrint('error', { reason: gsStr(err.message, 'Local calculation failed.') });
+        answer.replaceChildren();
         summary.replaceChildren();
         mappingBox.replaceChildren();
         gsLive(
@@ -1356,7 +1312,230 @@ function gsExport(receipt, box) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function renderGSResult(result, request, summary, charts, setPreset, setSectorMix) {
+function gsEqualMix() {
+  const keys = Object.keys(GS_SECTORS),
+    slice = Math.floor(10000 / keys.length),
+    left = 10000 - slice * keys.length;
+  return Object.fromEntries(keys.map((k, i) => [k, (slice + (i < left ? 1 : 0)) / 100]));
+}
+/* A guess does not deserve four digits, and a reader should not have to decode a date. */
+const gsAbout = (v) =>
+    '$' + new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 }).format(gsNumber(v) || 0),
+  gsSpan = (a, b) => (gsAbout(a) === gsAbout(b) ? gsAbout(a) : gsAbout(a) + ' to ' + gsAbout(b)),
+  gsWhen = (d) => {
+    const m = /^(\d{4})-(\d\d)(?:-(\d\d))?$/.exec(gsStr(d));
+    if (!m) return gsStr(d);
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'long',
+      ...(m[3] ? { day: 'numeric' } : {}),
+    }).format(Date.UTC(+m[1], +m[2] - 1, +(m[3] || 1)));
+  };
+/* One row of a range chart: a label, the range drawn on a shared scale, and the range in words. */
+function gsRangeRow(node, label, low, high, max, words) {
+  const ns = 'http://www.w3.org/2000/svg',
+    svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 8');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [x, w, cls] of [
+    [0, 100, 'gs-track'],
+    [(100 * low) / max, (100 * (high - low)) / max, 'gs-fill'],
+  ]) {
+    const r = document.createElementNS(ns, 'rect');
+    r.setAttribute('x', String(x));
+    r.setAttribute('width', String(w));
+    r.setAttribute('height', '8');
+    r.setAttribute('class', cls);
+    svg.append(r);
+  }
+  node.append(E('span', label), svg, E('strong', words));
+  return node;
+}
+/* The reported figures one click can use: a single undisputed company pace, and a single lab count if there is one. */
+function gsReported(mapping) {
+  const all = gsArr(mapping?.candidates).filter((c) => c?.eligibility === 'reviewable'),
+    exact = (c) => gsNumber(c.low) !== null && gsNumber(c.low) === gsNumber(c.high),
+    only = (kind) => {
+      const found = all.filter((c) => c.kind === kind);
+      return found.length === 1 && exact(found[0]) ? found[0] : null;
+    };
+  if (gsArr(mapping?.candidates).some((c) => c?.eligibility === 'conflict')) return null;
+  const scale = only('scale');
+  return scale && scale.preview ? { scale, count: only('cohort') } : null;
+}
+/* The answer, first: a range per buyer, a chart of it, and each step behind it. */
+function gsAnswer(result, name, actions) {
+  const sc = result.scenario || {},
+    anchor = result.anchor || {},
+    rows = gsArr(sc.sensitivity).filter((r) => gsNumber(r.lab_pool) !== null),
+    refs = new Map(gsArr(result.records).map((r) => [r.id, r])),
+    n = gsNumber(sc.buyer_count),
+    counted = gsArr(sc.buyer_count_sources),
+    one = counted.length ? 'lab' : 'buyer',
+    many = one + 's',
+    money = sc.unit === 'USD',
+    reported = sc.basis_code === 'company_reference' || sc.basis_code === 'product_reference',
+    span = sc.months === 12 ? 'a year' : 'over ' + sc.months + (sc.months === 1 ? ' month' : ' months'),
+    box = gsBox('gs-answer'),
+    cite = (ids) => {
+      const out = gsBox('gs-cites');
+      for (const id of gsArr(ids)) {
+        const r = refs.get(id),
+          u = gsSafe(r?.url);
+        if (u) out.append(safeLink(u, 'Open the source: ' + (r.publisher || new URL(u).hostname)));
+      }
+      return out;
+    };
+  if (!money || !rows.length) {
+    const found = gsReported(result.mapping);
+    if (found) {
+      const { scale, count } = found;
+      box.append(E('h3', 'What the report found about ' + name));
+      const list = E('ul');
+      for (const c of [scale, count].filter(Boolean)) {
+        const li = E('li');
+        li.append(
+          E(
+            'strong',
+            c === scale
+              ? gsBounds([c.low, c.high], c.unit) + ' in revenue, ' + gsWhen(c.period)
+              : c.low + ' labs as customers, stated ' + gsWhen(c.period),
+          ),
+          E('p', gsInfo(c.reason), 'gs-note'),
+          cite(c.source_ids),
+        );
+        list.append(li);
+      }
+      box.append(
+        list,
+        gsBtn(
+          count ? 'Estimate the range per lab' : 'Estimate from this revenue',
+          () =>
+            actions.apply({
+              context_digest: result.mapping.context_digest,
+              acknowledge_scope: true,
+              scale_id: scale.id,
+              ...(count ? { cohort_id: count.id, align_periods: true } : {}),
+            }),
+          'primary',
+        ),
+        E(
+          'p',
+          count
+            ? 'This assumes the revenue holds for the whole period and that these labs were its only lab customers in it. Neither is reported.'
+            : 'This assumes the revenue holds for the whole period. No customer count was found, so add your own below.',
+          'gs-note',
+        ),
+      );
+    } else
+      box.append(
+        E('h3', 'No reported revenue to start from'),
+        E(
+          'p',
+          gsArr(result.mapping?.candidates).some((c) => c?.eligibility === 'reviewable' && c.kind !== 'cohort')
+            ? 'The report holds figures that need a choice from you. Open Evidence and full working below.'
+            : 'The report has no usable revenue figure for ' +
+                name +
+                '. Open Change the assumptions, then enter a yearly budget and a number of buyers.',
+        ),
+      );
+    return box;
+  }
+  const each = (r) => (n ? gsNumber(r.average_if_n) : gsNumber(r.lab_pool)),
+    shown = rows.map(each),
+    low = Math.min(...shown),
+    high = Math.max(...shown),
+    usd = gsAbout;
+  box.append(
+    E('p', 'Guesstimate, not a reported contract', 'gs-tag'),
+    E('h3', gsSpan(low, high) + ' ' + span + (n ? ' for each ' + one : ' from this group of ' + many), 'gs-headline'),
+    E(
+      'p',
+      (n ? 'The average across ' + n + ' ' + (n === 1 ? one : many) + ', if they ' : 'If the group ') +
+        (n ? 'make' : 'makes') +
+        ' up ' +
+        rows[0].share_pct +
+        '% to ' +
+        rows.at(-1).share_pct +
+        '% of the ' +
+        usd(sc.scope_pool) +
+        '.',
+    ),
+  );
+  const bars = gsBox('gs-bars');
+  for (const r of rows) {
+    const btn = gsBtn('', () => actions.share(r.share_pct), 'gs-bar'),
+      words = usd(each(r));
+    btn.setAttribute('aria-pressed', String(Number(r.share_pct) === Number(sc.share_pct)));
+    btn.setAttribute('aria-label', 'Use a ' + r.share_pct + '% share: ' + words + (n ? ' for each ' + one : ''));
+    bars.append(gsRangeRow(btn, r.share_pct + '% share', 0, each(r), high || 1, words));
+  }
+  box.append(bars);
+  const steps = E('ol', null, 'gs-steps'),
+    step = (head, text, ...more) => {
+      const li = E('li');
+      li.append(E('strong', head), E('p', text), ...more);
+      steps.append(li);
+    };
+  if (reported)
+    step(
+      usd(sc.scope_pool) + ' in total',
+      gsBounds([anchor.original_amount, anchor.original_amount], anchor.original_unit) +
+        ' was reported for ' +
+        gsWhen(anchor.period) +
+        '. Assumed to hold for ' +
+        sc.months +
+        (sc.months === 1 ? ' month.' : ' months.'),
+      E('p', gsInfo(anchor.limitations), 'gs-note'),
+      cite(anchor.source_ids),
+    );
+  else step(usd(sc.scope_pool) + ' in total', 'You entered this. It is not a reported figure.');
+  step(
+    rows[0].share_pct + '% to ' + rows.at(-1).share_pct + '% of it',
+    'No source says how much comes from these ' +
+      many +
+      ', so the chart tries several shares. Choose one to use it below.',
+  );
+  if (n)
+    step(
+      n + ' ' + (n === 1 ? one : many) + ', equal shares',
+      (counted.length
+        ? 'The count is reported. That these were the only lab customers in the period is assumed.'
+        : 'You entered this count.') + ' No source gives a contract size, so the total is split equally.',
+      cite(counted),
+    );
+  else step('No count', 'Open Change the assumptions and enter a number of ' + many + ' to see a figure for each one.');
+  const split = gsArr(result.allocation?.sector_assignments).filter(
+      (r) => r.share_pct && r.status !== 'no_named_share_assumed',
+    ),
+    named = split.some((r) => r.status === 'assumption');
+  if (named) {
+    const by = gsBox('gs-bars'),
+      top = Math.max(...split.map((r) => (sc.scope_pool * r.share_pct) / 100)) * (rows.at(-1).share_pct / 100) || 1;
+    for (const r of split) {
+      const of = (row) => (sc.scope_pool * row.share_pct * r.share_pct) / 10000,
+        range = [of(rows[0]), of(rows.at(-1))];
+      by.append(gsRangeRow(gsBox('gs-bar'), r.label + ', ' + r.share_pct + '%', ...range, top, gsSpan(...range)));
+    }
+    box.append(E('h4', 'By sector, all ' + many + ' together'), by);
+  }
+  box.append(
+    E(
+      'p',
+      named
+        ? 'The sector split is an assumption. No source gives one.'
+        : 'No source splits this by sector. You can enter shares under Change the assumptions, or start from equal ones.',
+      'gs-note',
+    ),
+  );
+  if (!named) box.append(gsBtn('Try equal sector shares', () => actions.mix(gsEqualMix())));
+  box.append(E('h4', 'How this was worked out'), steps);
+  return box;
+}
+
+function renderGSResult(result, request, summary, charts, setSectorMix) {
   const sc = result.scenario || {},
     al = result.allocation || {},
     strict = result.strict || {},
@@ -1444,49 +1623,6 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
   if (anchor.source_ids) scale.append(recordsBlock(anchor.source_ids, 'Inspect scale source'));
   summary.append(scale);
   charts.replaceChildren();
-  const sens = gsSection(
-      'How sensitive is the result?',
-      'Select a share to recalculate. These are separate what-if cases; their totals must not be added.',
-    ),
-    sensRows = gsArr(sc.sensitivity);
-  const bars = gsBox('gs-bars');
-  const max = Math.max(1, ...sensRows.map((row) => gsNumber(row.lab_pool) || 0));
-  for (const row of sensRows) {
-    const share = gsNumber(row.share_pct),
-      cash = gsNumber(row.lab_pool);
-    if (share === null || cash === null) continue;
-    const btn = gsBtn('', () => setPreset(share), 'gs-bar');
-    btn.setAttribute('aria-pressed', String(share === gsNumber(sc.share_pct)));
-    btn.setAttribute('aria-label', 'Use ' + share + '% scenario');
-    const ns = 'http://www.w3.org/2000/svg',
-      svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 100 8');
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true');
-    for (const [w, cls] of [
-      [100, 'gs-track'],
-      [(100 * cash) / max, 'gs-fill'],
-    ]) {
-      const r = document.createElementNS(ns, 'rect');
-      r.setAttribute('width', String(Math.min(100, Math.max(0, w))));
-      r.setAttribute('height', '8');
-      r.setAttribute('rx', '4');
-      r.setAttribute('class', cls);
-      svg.append(r);
-    }
-    btn.append(E('span', share + '%'), svg, E('strong', gsFmt(cash, unit)));
-    bars.append(btn);
-  }
-  if (!bars.children.length)
-    bars.append(E('p', 'No numeric sensitivity cases were returned. Review the basis above.', 'gs-note'));
-  sens.append(bars);
-  const explanation = gsDetails(
-    'What is assumed?',
-    E('p', gsInfo(sc.basis) || 'User-defined planning scenario.'),
-    E('p', gsInfo(sc.assumptions) || 'No additional assumptions recorded.', 'gs-note'),
-  );
-  sens.append(explanation);
-  charts.append(sens);
   const rank = gsSection(
       'Anonymous buyer bounds',
       'A conditional range is not a probability interval or a named-client ranking. Never add separate maxima.',
@@ -1658,11 +1794,8 @@ function renderGSResult(result, request, summary, charts, setPreset, setSectorMi
     'Illustrative sector ranges',
     'Alternative only. Sector presence does not establish a revenue mix. This comparison gives equal weight to the eligible categories plus an unattributed bucket, and varies the share of the company pool between 25% and 75%. It does not alter the factual assessment or applied allocation.',
   );
-  const pl = Object.keys(GS_SECTORS).filter((x) => x !== 'unattributed');
-  const keys = [...pl, 'unattributed'],
-    sliceBps = Math.floor(10000 / keys.length),
-    left = 10000 - sliceBps * keys.length,
-    template = Object.fromEntries(keys.map((k, i) => [k, (sliceBps + (i < left ? 1 : 0)) / 100]));
+  const template = gsEqualMix(),
+    keys = Object.keys(template);
   const sr = gsArr(sc.sensitivity),
     low = gsNumber(sr.find((x) => Number(x.share_pct) === 25)?.lab_pool),
     high = gsNumber(sr.find((x) => Number(x.share_pct) === 75)?.lab_pool);

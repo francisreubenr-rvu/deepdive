@@ -655,6 +655,55 @@ class Sections(unittest.TestCase):
         self.assertEqual(doc['target']['commercial_observations'], [{'id': 'b'}, {'id': 'c'}])
         self.assertEqual((doc['status'], len(doc['gaps'])), ('partial', 1))
 
+    def test_one_bad_competitor_figure_does_not_cost_the_report(self):
+        import workbench as w
+
+        figure = 'FAIL: peer[1].commercial_observations[0]: invalid period_kind'
+        peers = [{}, {'commercial_observations': [{'id': 'a'}, {'id': 'b', 'parent_observation_id': 'a'}]}]
+        doc = {'status': 'complete', 'gaps': [], 'target': {}, 'peers': peers}
+        self.assertTrue(w.drop_failing_figures(doc, figure))
+        self.assertEqual(peers[1]['commercial_observations'], [{'id': 'b'}])
+        self.assertEqual((doc['status'], len(doc['gaps'])), ('partial', 1))
+        peers[1]['commercial_observations'] = [{'id': str(i)} for i in range(6)]
+        over = 'FAIL: peer[1].commercial_observations: expected at most 4 rows'
+        self.assertTrue(w.drop_failing_figures(doc, over))
+        self.assertEqual(len(peers[1]['commercial_observations']), 4)
+
+    def test_a_competitors_figures_are_checked_and_saved(self):
+        quote = 'Acme builds warehouse robots.'
+        row = {
+            'id': 'C001',
+            'field': 'customer_count',
+            'status': 'source_observation',
+            'text': quote,
+            'quote': quote,
+            'scope': 'Company',
+            'as_of': '2026-12-28',
+        }
+
+        real = answer
+
+        def said(prompt):
+            out = real(prompt)
+            if prompt.startswith('SECTION: peer facts'):
+                self.assertIn('commercial_observations', prompt)
+                for peer in out['peers']:
+                    own = {**row, 'quote': peer['name'] + ' builds warehouse robots.'}
+                    own.update(text=own['quote'], source_ids=ids(prompt, peer['name']))
+                    peer['commercial_observations'] = [
+                        own,
+                        {**own, 'id': 'C002', 'field': 'profit'},
+                        {**own, 'id': 'C003', 'quote': 'It has 900 customers.', 'text': 'It has 900 customers.'},
+                    ]
+            return out
+
+        with Limited() as s, patch.dict(globals(), {'answer': said}):
+            done = research(s)
+        self.assertEqual(done['state'], 'ready', done)
+        for peer in done['report']['peers']:
+            self.assertEqual([r['id'] for r in peer['commercial_observations']], ['C001'], peer['name'])
+        self.assertTrue(any('left out' in g for g in done['report']['gaps']), done['report']['gaps'])
+
     def test_a_specialist_report_is_written_in_sections(self):
         with Limited() as s:
             done = research(s, 'technical')

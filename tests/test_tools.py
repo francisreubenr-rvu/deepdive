@@ -125,6 +125,54 @@ class Tools(Server):
                     mapping = self.api('/api/guesstimate/run', body)['mapping']
                 self.assertEqual(mapping['candidates'], [])
 
+    def test_guesstimate_offers_a_reported_lab_count_and_splits_the_revenue_by_it(self):
+        quote = (
+            'Acme has come out of stealth with a bold claim: four of the five frontier AI labs became its customers.'
+        )
+        count = {'field': 'customer_count', 'status': 'company_reported', 'scope': 'Acme lab customers', 'quote': quote}
+        count |= {'text': 'Acme claimed that four of the five frontier AI labs became its customers.', 'unit': 'labs'}
+        count |= {'scope_kind': 'cohort', 'period': 'to 2026-11', 'period_kind': 'point_in_time'}
+        body, _ = self.relayed()
+        first = body['report_context']['claims'][0]
+        body['records'][0]['observation'] += ' … ' + quote
+
+        def offered(**change):
+            row = {**first, **count, 'id': 'commercial-0-C2', 'statement_at': '2026-11-20', **change}
+            body['report_context']['claims'] = [first, row]
+            return self.api('/api/guesstimate/run', body)['mapping']
+
+        mapping = offered()
+        found = [c for c in mapping['candidates'] if c['kind'] == 'cohort']
+        self.assertEqual([(c['low'], c['period'], c['eligibility']) for c in found], [(4, '2026-11-20', 'reviewable')])
+        pick = {'context_digest': mapping['context_digest'], 'acknowledge_scope': True, 'align_periods': True}
+        pick |= mapping['recommendation']
+        scenario = self.api('/api/guesstimate/run', {**body, 'mapping_selection': pick})['scenario']
+        each = {r['share_pct']: r['average_if_n'] for r in scenario['sensitivity']}
+        self.assertEqual(each, {25: 60_000_000, 50: 120_000_000, 75: 180_000_000, 100: 240_000_000})
+        refused = {
+            'another count': {'text': count['text'].replace('four', 'three')},
+            'not on the page': {'quote': quote.replace('bold', 'big')},
+            'no date': {'statement_at': None},
+            'after the report': {'statement_at': '2027-01-01'},
+            'suppliers': {'scope_kind': 'supplier'},
+        }
+        for why, change in refused.items():
+            with self.subTest(why):
+                self.assertEqual([c for c in offered(**change)['candidates'] if c['kind'] == 'cohort'], [])
+
+    def test_guesstimate_uses_a_competitors_own_figure_and_never_the_targets(self):
+        quote = 'Globex generated $40 million in monthly revenue in September 2026.'
+        body, _ = self.relayed()
+        context = body['report_context']
+        row = {**context['claims'][0], 'id': 'commercial-1-C1', 'entity_id': 'report-entity-1', 'quote': quote}
+        context['claims'].append({**row, 'text': quote, 'scope': 'Globex company-wide revenue'})
+        body['records'][0]['observation'] += ' \u2026 ' + quote
+        for subject, amount in (('Acme', 80_000_000), ('Globex', 40_000_000)):
+            with self.subTest(subject):
+                body['subject'] = context['subject'] = subject
+                found = self.api('/api/guesstimate/run', body)['mapping']['candidates']
+                self.assertEqual([c['low'] for c in found], [amount])
+
     def test_a_report_exports_in_every_format(self):
         run = '/api/runs/' + self.report['id']
         self.assertIn('Example Research', self.get(run + '/dossier.md').decode())

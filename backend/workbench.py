@@ -223,18 +223,26 @@ def unread_section(rows):
 def drop_failing_figures(doc, problems):
     """Leave out the commercial figures that break a rule, when nothing else does. Returns whether any was left out."""
     found = [line for line in problems.splitlines() if line.startswith('FAIL')]
-    rows = [re.search(r'target\.commercial_observations\[(\d+)\]', line) for line in found]
+    pattern = r'(?:target|peer\[(\d+)\])\.commercial_observations(?:\[(\d+)\]|: expected at most (\d+) rows)'
+    rows = [re.search(pattern, line) for line in found]
     if not rows or not all(rows):
         return False
-    bad = {int(m[1]) for m in rows}
-    target = doc['target']
-    kept = [r for i, r in enumerate(target['commercial_observations']) if i not in bad]
-    ids = {r.get('id') for r in kept}
-    for r in kept:
-        if r.get('parent_observation_id') not in ids:
-            r.pop('parent_observation_id', None)
-    target['commercial_observations'] = kept
-    n = len(bad)
+    bad = {}
+    for peer, row, limit in (m.groups() for m in rows):
+        c = doc['target'] if peer is None else doc['peers'][int(peer)]
+        if not isinstance(c.get('commercial_observations'), list):
+            return False
+        over = range(int(limit), len(c['commercial_observations'])) if limit else [int(row)]
+        bad.setdefault(id(c), (c, set()))[1].update(over)
+    n = 0
+    for c, drop in bad.values():
+        kept = [r for i, r in enumerate(c['commercial_observations']) if i not in drop]
+        ids = {r.get('id') for r in kept}
+        for r in kept:
+            if r.get('parent_observation_id') not in ids:
+                r.pop('parent_observation_id', None)
+        c['commercial_observations'] = kept
+        n += len(drop)
     doc['status'] = 'partial'
     doc['gaps'] = [
         *doc.get('gaps', []),
@@ -681,6 +689,24 @@ def cancel_run(id):
         return j
 
 
+def delete_run(id):
+    """Remove one stopped run, its saved report and what the evidence library took from it."""
+    if not isinstance(id, str) or not base.valid_id(id):
+        raise ValueError('Choose a saved report.')
+    folder = RUNS / id
+    with LOCK:
+        if folder.is_symlink():
+            raise ValueError('This report folder is a link, so DeepDive will not delete it.')
+        if not folder.is_dir():
+            raise KeyError(id)
+        # A stopped run can still be writing until its worker ends.
+        if base.job(id)['state'] in ('queued', 'running') or id in DD_ACTIVE or id in base.ACTIVE:
+            raise ValueError('This run is still working. Stop it, wait a moment, then delete it.')
+        shutil.rmtree(folder)
+    EVIDENCE.forget(id)
+    return {'id': id, 'deleted': True}
+
+
 WATCH_SECONDS = 60
 
 
@@ -1009,6 +1035,9 @@ class Handler(base.Handler):
             m = re.fullmatch(r'/api/runs/([a-f0-9]{32})/cancel', p)
             if m:
                 return self.reply(200, cancel_run(m[1]))
+            m = re.fullmatch(r'/api/runs/([a-f0-9]{32})/remove', p)
+            if m:
+                return self.reply(200, delete_run(m[1]))
             if p == '/api/evidence/review':
                 return self.reply(200, EVIDENCE.review(b['claim_id'], b['status'], clean(b.get('note', ''), 1000)))
             if p == '/api/monitors':

@@ -218,6 +218,219 @@ def validate(doc):
                 tag + f': requires matching {kind} evidence',
             )
 
+    # Separate source-attributed commercial context; never promotes unknown fiscal revenue or ACV.
+    # Optional for backwards compatibility with saved dossiers; new workers are instructed to emit it.
+    def commercial(c, name, limit):
+        if 'commercial_observations' in c:
+            co = c['commercial_observations']
+            require(
+                isinstance(co, list) and len(co) <= limit,
+                f'{name}.commercial_observations: expected at most {limit} rows',
+            )
+            seen_co = set()
+            for i, row in enumerate(arr(co)):
+                r = obj(row)
+                tag = f'{name}.commercial_observations[{i}]'
+                rid = r.get('id')
+                require(
+                    txt(rid) and bool(re.fullmatch(r'[A-Za-z0-9_-]{1,80}', rid)) and rid not in seen_co,
+                    tag + ': invalid or duplicate id',
+                )
+                if txt(rid):
+                    seen_co.add(rid)
+                require(
+                    r.get('field')
+                    in (
+                        'revenue',
+                        'revenue_run_rate',
+                        'product_revenue',
+                        'customer_count',
+                        'relationship',
+                        'funding',
+                        'valuation',
+                        'contract_value',
+                    ),
+                    tag + ': unsupported commercial measure',
+                )
+                require(
+                    r.get('status') in ('company_reported', 'source_observation'),
+                    tag + ': only attributed observations are allowed; never verified ACV',
+                )
+                require(txt(r.get('text')) and len(r['text']) <= 2000, tag + ': missing or too long observation')
+                require(txt(r.get('scope')) and len(r['scope']) <= 640, tag + ': missing scope')
+                d = validdate(r.get('as_of'))
+                require(d is not None and (not asof or d <= asof), tag + ': invalid claim cutoff')
+                for field in ('period', 'unit'):
+                    if field in r:
+                        require(txt(r[field]) and len(r[field]) <= 160, tag + ': invalid ' + field)
+                if isinstance(r.get('period'), str) and re.fullmatch(r'\d{4}(?:-\d{2}(?:-\d{2})?)?', r['period']):
+                    dr = date_range(r['period'])
+                    require(
+                        dr is not None and (not asof or dr[1] <= asof),
+                        tag + ': commercial period after cutoff or invalid',
+                    )
+                for field in ('statement_at', 'recorded_at', 'measure_at'):
+                    if field in r:
+                        precision_date(r[field], tag + '.' + field, asof)
+                for field in ('source_group', 'locator'):
+                    if r.get(field) is not None:
+                        require(txt(r[field]) and len(r[field]) <= 300, tag + ': invalid ' + field)
+                if 'date_source_ids' in r:
+                    dri = r['date_source_ids']
+                    dated_source_ids(dri, tag)
+                    if isinstance(dri, list):
+                        require(
+                            all(
+                                isinstance(x, str)
+                                and x in evidence
+                                and evidence[x].get('access') in ('observed', 'metadata')
+                                for x in dri
+                            ),
+                            tag + ': date receipts must be observed or explicitly metadata-only',
+                        )
+                if 'measurement_version' in r:
+                    require(
+                        type(r['measurement_version']) is int and r['measurement_version'] == 1,
+                        tag + ': unsupported measurement_version',
+                    )
+                    sk = r.get('scope_kind')
+                    pk = r.get('period_kind')
+                    unit = r.get('unit')
+                    require(
+                        sk in ('company', 'product_line', 'cohort', 'supplier', 'contract', 'financing', 'context'),
+                        tag + ': invalid scope_kind',
+                    )
+                    require(
+                        pk
+                        in (
+                            'monthly_snapshot',
+                            'annualized_pace',
+                            'fiscal_year',
+                            'point_in_time',
+                            'term_total',
+                            'historical_month',
+                            'unknown',
+                        ),
+                        tag + ': invalid period_kind',
+                    )
+                    require(
+                        isinstance(unit, str)
+                        and (
+                            bool(re.fullmatch(r'(?:USD|EUR|CAD|AUD|GBP|INR|JPY)(?:/(?:month|year))?', unit))
+                            or unit in ('labs', 'data_partners', 'environments', 'days', 'other')
+                        ),
+                        tag + ': use an explicit canonical unit; never assume an exchange rate',
+                    )
+                    if pk in ('monthly_snapshot', 'historical_month'):
+                        require(
+                            isinstance(unit, str) and unit.endswith('/month'),
+                            tag + ': monthly measure needs a monthly unit',
+                        )
+                    if pk == 'annualized_pace':
+                        require(
+                            isinstance(unit, str) and unit.endswith('/year'),
+                            tag + ': annualized pace needs a yearly unit',
+                        )
+                    if r.get('field') == 'product_revenue':
+                        require(sk == 'product_line', tag + ': product revenue cannot be a company total')
+                    if r.get('field') in ('funding', 'valuation'):
+                        require(sk in ('financing', 'context'), tag + ': financing is not sales')
+                    if r.get('recorded_at') or r.get('statement_at'):
+                        require(bool(r.get('date_source_ids')), tag + ': cite timing support separately')
+                    if (
+                        r.get('measure_at')
+                        and r.get('statement_at')
+                        and date_range(r['measure_at'])
+                        and date_range(r['statement_at'])
+                        and pk in ('monthly_snapshot', 'annualized_pace', 'historical_month')
+                    ):
+                        require(
+                            date_range(r['measure_at'])[0] <= date_range(r['statement_at'])[1],
+                            tag + ': observed rate cannot belong to a business period later than the statement',
+                        )
+                    if (
+                        r.get('recorded_at')
+                        and r.get('statement_at')
+                        and date_range(r['recorded_at'])
+                        and date_range(r['statement_at'])
+                    ):
+                        rec, st = date_range(r['recorded_at']), date_range(r['statement_at'])
+                        require(
+                            rec[0] <= st[1] and st[0] <= rec[1],
+                            tag + ': the date of an interview utterance and its recording contradict one another',
+                        )
+                    if 'amount_low' in r or 'amount_high' in r:
+                        l, h = r.get('amount_low'), r.get('amount_high')
+                        require(
+                            'amount_low' in r
+                            and 'amount_high' in r
+                            and (l is not None or h is not None)
+                            and all(v is None or num(v) and v >= 0 for v in (l, h))
+                            and (l is None or h is None or num(l) and num(h) and l <= h),
+                            tag + ': invalid or reversed numeric bounds',
+                        )
+                        if txt(unit) and unit[:3] in ('USD', 'EUR', 'CAD', 'AUD', 'GBP', 'INR', 'JPY'):
+                            numbers = money_mentions(r.get('text'))
+                            require(
+                                all(v is None or num(v) and (unit[:3], Decimal(str(v))) in numbers for v in (l, h)),
+                                tag + ': numeric bounds must match the source-attributed monetary statement',
+                            )
+                ids = r.get('source_ids')
+                require(
+                    isinstance(ids, list)
+                    and 1 <= len(ids) <= 40
+                    and all(isinstance(x, str) and x in evidence for x in ids),
+                    tag + ': cited observation required',
+                )
+                if isinstance(ids, list) and all(isinstance(x, str) for x in ids):
+                    require(len(set(ids)) == len(ids), tag + ': duplicate source IDs')
+                    observed = [evidence[x] for x in ids if x in evidence and evidence[x].get('access') == 'observed']
+                    require(bool(observed), tag + ': at least one explicitly inspected observation required')
+                    if r.get('field') in (
+                        'revenue',
+                        'revenue_run_rate',
+                        'product_revenue',
+                        'funding',
+                        'valuation',
+                        'contract_value',
+                    ):
+                        values = money_mentions(r.get('text'))
+                        supported = set().union(*(money_mentions(x.get('observation')) for x in observed))
+                        require(
+                            not any(cur == 'MIXED' for cur, _ in values) and values <= supported,
+                            tag
+                            + ': stated monetary amounts must occur in inspected receipts with matching currency and scale',
+                        )
+
+        if isinstance(c.get('commercial_observations'), list):
+            rr = {
+                x.get('id'): x
+                for x in c['commercial_observations']
+                if isinstance(x, dict) and isinstance(x.get('id'), str)
+            }
+            for cid, x in rr.items():
+                parent = x.get('parent_observation_id')
+                if parent is None:
+                    continue
+                good = isinstance(parent, str) and parent in rr and parent != cid
+                require(
+                    good
+                    and x.get('scope_kind') == 'product_line'
+                    and rr[parent].get('scope_kind') == 'company'
+                    and rr[parent].get('unit') == x.get('unit'),
+                    'commercial '
+                    + cid
+                    + ': parent must be a separate matching-unit company observation, never another product',
+                )
+                if good:
+                    # Same publisher is not proof of matching economic periods.
+                    require(
+                        bool(x.get('measure_at'))
+                        and x.get('measure_at') == rr[parent].get('measure_at')
+                        and x.get('period_kind') == rr[parent].get('period_kind'),
+                        'commercial ' + cid + ': parent and child need compatible, documented economic periods',
+                    )
+
     def company(c0, tag, peer=False):
         c = obj(c0)
         require(txt(c.get('name')), tag + ': name required')
@@ -259,7 +472,7 @@ def validate(doc):
             )
             refs(t, tag + f'.term[{i}]')
         if peer:
-            require('commercial_observations' not in c, tag + ': commercial_observations are target-only')
+            commercial(c, tag, 4)
             fit = obj(c.get('fit'))
             for field in ('buyer', 'offering', 'market'):
                 v = fit.get(field)
@@ -331,213 +544,8 @@ def validate(doc):
 
     target = obj(doc.get('target'))
     company(target, 'target')
+    commercial(target, 'target', 24)
     peers = arr(doc.get('peers'))
-    # Separate source-attributed commercial context; never promotes unknown fiscal revenue or ACV.
-    # Optional for backwards compatibility with saved dossiers; new workers are instructed to emit it.
-    if 'commercial_observations' in target:
-        co = target['commercial_observations']
-        require(isinstance(co, list) and len(co) <= 24, 'target.commercial_observations: expected at most 24 rows')
-        seen_co = set()
-        for i, row in enumerate(arr(co)):
-            r = obj(row)
-            tag = f'target.commercial_observations[{i}]'
-            rid = r.get('id')
-            require(
-                txt(rid) and bool(re.fullmatch(r'[A-Za-z0-9_-]{1,80}', rid)) and rid not in seen_co,
-                tag + ': invalid or duplicate id',
-            )
-            if txt(rid):
-                seen_co.add(rid)
-            require(
-                r.get('field')
-                in (
-                    'revenue',
-                    'revenue_run_rate',
-                    'product_revenue',
-                    'customer_count',
-                    'relationship',
-                    'funding',
-                    'valuation',
-                    'contract_value',
-                ),
-                tag + ': unsupported commercial measure',
-            )
-            require(
-                r.get('status') in ('company_reported', 'source_observation'),
-                tag + ': only attributed observations are allowed; never verified ACV',
-            )
-            require(txt(r.get('text')) and len(r['text']) <= 2000, tag + ': missing or too long observation')
-            require(txt(r.get('scope')) and len(r['scope']) <= 640, tag + ': missing scope')
-            d = validdate(r.get('as_of'))
-            require(d is not None and (not asof or d <= asof), tag + ': invalid claim cutoff')
-            for field in ('period', 'unit'):
-                if field in r:
-                    require(txt(r[field]) and len(r[field]) <= 160, tag + ': invalid ' + field)
-            if isinstance(r.get('period'), str) and re.fullmatch(r'\d{4}(?:-\d{2}(?:-\d{2})?)?', r['period']):
-                dr = date_range(r['period'])
-                require(
-                    dr is not None and (not asof or dr[1] <= asof), tag + ': commercial period after cutoff or invalid'
-                )
-            for field in ('statement_at', 'recorded_at', 'measure_at'):
-                if field in r:
-                    precision_date(r[field], tag + '.' + field, asof)
-            for field in ('source_group', 'locator'):
-                if r.get(field) is not None:
-                    require(txt(r[field]) and len(r[field]) <= 300, tag + ': invalid ' + field)
-            if 'date_source_ids' in r:
-                dri = r['date_source_ids']
-                dated_source_ids(dri, tag)
-                if isinstance(dri, list):
-                    require(
-                        all(
-                            isinstance(x, str)
-                            and x in evidence
-                            and evidence[x].get('access') in ('observed', 'metadata')
-                            for x in dri
-                        ),
-                        tag + ': date receipts must be observed or explicitly metadata-only',
-                    )
-            if 'measurement_version' in r:
-                require(
-                    type(r['measurement_version']) is int and r['measurement_version'] == 1,
-                    tag + ': unsupported measurement_version',
-                )
-                sk = r.get('scope_kind')
-                pk = r.get('period_kind')
-                unit = r.get('unit')
-                require(
-                    sk in ('company', 'product_line', 'cohort', 'supplier', 'contract', 'financing', 'context'),
-                    tag + ': invalid scope_kind',
-                )
-                require(
-                    pk
-                    in (
-                        'monthly_snapshot',
-                        'annualized_pace',
-                        'fiscal_year',
-                        'point_in_time',
-                        'term_total',
-                        'historical_month',
-                        'unknown',
-                    ),
-                    tag + ': invalid period_kind',
-                )
-                require(
-                    isinstance(unit, str)
-                    and (
-                        bool(re.fullmatch(r'(?:USD|EUR|CAD|AUD|GBP|INR|JPY)(?:/(?:month|year))?', unit))
-                        or unit in ('labs', 'data_partners', 'environments', 'days', 'other')
-                    ),
-                    tag + ': use an explicit canonical unit; never assume an exchange rate',
-                )
-                if pk in ('monthly_snapshot', 'historical_month'):
-                    require(
-                        isinstance(unit, str) and unit.endswith('/month'),
-                        tag + ': monthly measure needs a monthly unit',
-                    )
-                if pk == 'annualized_pace':
-                    require(
-                        isinstance(unit, str) and unit.endswith('/year'), tag + ': annualized pace needs a yearly unit'
-                    )
-                if r.get('field') == 'product_revenue':
-                    require(sk == 'product_line', tag + ': product revenue cannot be a company total')
-                if r.get('field') in ('funding', 'valuation'):
-                    require(sk in ('financing', 'context'), tag + ': financing is not sales')
-                if r.get('recorded_at') or r.get('statement_at'):
-                    require(bool(r.get('date_source_ids')), tag + ': cite timing support separately')
-                if (
-                    r.get('measure_at')
-                    and r.get('statement_at')
-                    and date_range(r['measure_at'])
-                    and date_range(r['statement_at'])
-                    and pk in ('monthly_snapshot', 'annualized_pace', 'historical_month')
-                ):
-                    require(
-                        date_range(r['measure_at'])[0] <= date_range(r['statement_at'])[1],
-                        tag + ': observed rate cannot belong to a business period later than the statement',
-                    )
-                if (
-                    r.get('recorded_at')
-                    and r.get('statement_at')
-                    and date_range(r['recorded_at'])
-                    and date_range(r['statement_at'])
-                ):
-                    rec, st = date_range(r['recorded_at']), date_range(r['statement_at'])
-                    require(
-                        rec[0] <= st[1] and st[0] <= rec[1],
-                        tag + ': the date of an interview utterance and its recording contradict one another',
-                    )
-                if 'amount_low' in r or 'amount_high' in r:
-                    l, h = r.get('amount_low'), r.get('amount_high')
-                    require(
-                        'amount_low' in r
-                        and 'amount_high' in r
-                        and (l is not None or h is not None)
-                        and all(v is None or num(v) and v >= 0 for v in (l, h))
-                        and (l is None or h is None or num(l) and num(h) and l <= h),
-                        tag + ': invalid or reversed numeric bounds',
-                    )
-                    if txt(unit) and unit[:3] in ('USD', 'EUR', 'CAD', 'AUD', 'GBP', 'INR', 'JPY'):
-                        numbers = money_mentions(r.get('text'))
-                        require(
-                            all(v is None or num(v) and (unit[:3], Decimal(str(v))) in numbers for v in (l, h)),
-                            tag + ': numeric bounds must match the source-attributed monetary statement',
-                        )
-            ids = r.get('source_ids')
-            require(
-                isinstance(ids, list)
-                and 1 <= len(ids) <= 40
-                and all(isinstance(x, str) and x in evidence for x in ids),
-                tag + ': cited observation required',
-            )
-            if isinstance(ids, list) and all(isinstance(x, str) for x in ids):
-                require(len(set(ids)) == len(ids), tag + ': duplicate source IDs')
-                observed = [evidence[x] for x in ids if x in evidence and evidence[x].get('access') == 'observed']
-                require(bool(observed), tag + ': at least one explicitly inspected observation required')
-                if r.get('field') in (
-                    'revenue',
-                    'revenue_run_rate',
-                    'product_revenue',
-                    'funding',
-                    'valuation',
-                    'contract_value',
-                ):
-                    values = money_mentions(r.get('text'))
-                    supported = set().union(*(money_mentions(x.get('observation')) for x in observed))
-                    require(
-                        not any(cur == 'MIXED' for cur, _ in values) and values <= supported,
-                        tag
-                        + ': stated monetary amounts must occur in inspected receipts with matching currency and scale',
-                    )
-
-    if isinstance(target.get('commercial_observations'), list):
-        rr = {
-            x.get('id'): x
-            for x in target['commercial_observations']
-            if isinstance(x, dict) and isinstance(x.get('id'), str)
-        }
-        for cid, x in rr.items():
-            parent = x.get('parent_observation_id')
-            if parent is None:
-                continue
-            good = isinstance(parent, str) and parent in rr and parent != cid
-            require(
-                good
-                and x.get('scope_kind') == 'product_line'
-                and rr[parent].get('scope_kind') == 'company'
-                and rr[parent].get('unit') == x.get('unit'),
-                'commercial '
-                + cid
-                + ': parent must be a separate matching-unit company observation, never another product',
-            )
-            if good:
-                # Same publisher is not proof of matching economic periods.
-                require(
-                    bool(x.get('measure_at'))
-                    and x.get('measure_at') == rr[parent].get('measure_at')
-                    and x.get('period_kind') == rr[parent].get('period_kind'),
-                    'commercial ' + cid + ': parent and child need compatible, documented economic periods',
-                )
     require(len(peers) <= 5, 'at most five selected peers')
     if complete:
         require(len(peers) == 5, 'complete report requires five peers')

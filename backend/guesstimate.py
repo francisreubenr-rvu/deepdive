@@ -637,7 +637,7 @@ def run(body):
 
     avg, lle, lhi = rank_for(current)
     sensitivity = []
-    for mix in sorted({D(25), D(50), D(75), share}):
+    for mix in sorted({D(25), D(50), D(75), D(100), share}):
         t = money(pool * mix / 100)
         mean, lo, hi = rank_for(t)
         sensitivity.append(

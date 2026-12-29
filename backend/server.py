@@ -174,7 +174,7 @@ def md(d):
                     else ''
                 )
             )
-        if p is d['target'] and p.get('commercial_observations'):
+        if p.get('commercial_observations'):
             out.append(
                 '### Reported commercial context (not fiscal revenue or contract value)\n'
                 + '\n'.join(

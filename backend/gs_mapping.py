@@ -66,7 +66,7 @@ CT = r"(?:" + "|".join(COUNT) + r"|1[0-2]|[1-9])"
 COHORT = re.compile(
     r"\b("
     + CT
-    + r")(?:\s*(?:of|/|out of)\s*("
+    + r")(?:\s*(?:of|/|out of)\s*(?:the\s+)?(?:(?:top|leading|major|largest)\s+)?("
     + CT
     + r"))?\s+(?:(?:unnamed|frontier|leading|ai|model|research|major|top|frontier[- ]model)\s+){0,4}(?:labs?|laboratories)\b",
     re.I,
@@ -776,29 +776,34 @@ def analyze(subject, topic, ctx, src, pack, months, skipped=None):
                         w,
                     )
                     matched_this = True
-        if not matched_this and claim_u != "unnamed_labs":
+        if not matched_this:
             for sid in dict.fromkeys(refs):
                 r = src[sid]
                 if r["access"] != "observed" or key(r["url"]) in reserved:
                     continue
-                period = _checked_quote_period(subject, row, r["observation"], cv, claim_u, ent)
+                check = _checked_quote_count if iscount else _checked_quote_period
+                period = check(subject, row, r["observation"], cv, claim_u, ent)
                 if not period or date_bounds(period)[1] > cut[1]:
                     continue
                 q = row["quote"].strip()
-                why = "The report matched this quotation, amount and month to the captured page. It is reported, not audited."
+                why = (
+                    "The report matched this quotation and count to the captured page. The seller or its source says so; no lab confirms it."
+                    if iscount
+                    else "The report matched this quotation, amount and month to the captured page. It is reported, not audited."
+                )
                 if not named(subject, q):
                     why += f" The quoted sentence does not name {subject}; the report ties it to {subject} from the rest of the page. Open the source before using it."
                 add(
-                    "scale",
+                    "cohort" if iscount else "scale",
                     cv[0],
-                    cv[1],
+                    cv[0] if iscount else cv[1],
                     claim_u,
                     period,
                     scope or "Company scope",
                     sid,
                     cid,
                     "checked_report_quotation",
-                    f"{subject}: reported company pace",
+                    f"{subject}: " + ("reported lab customers" if iscount else "reported company pace"),
                     "reviewable",
                     why,
                     q,
@@ -1024,18 +1029,32 @@ def matched_subject_clause(subject, w, entities):
     return True
 
 
-def _checked_quote_period(subject, row, observation, value, unit, entities):
-    """The month or year a typed company revenue claim measures, if its own quotation carries all of it."""
-    q, period = row.get("quote"), row.get("period")
-    if not isinstance(q, str) or not q.strip() or not date_bounds(period) or not named(subject, row["text"]):
+def _quote_of(subject, row, observation, entities):
+    """A claim's own quotation, if the page holds it and it is about no other company in the report."""
+    q = row.get("quote")
+    if not isinstance(q, str) or not q.strip() or not named(subject, row["text"]):
         return None
-    if row.get("scope_kind") != "company" or " ".join(q.split()) not in " ".join(observation.split()):
-        return None
-    if amounts(q) != [value] or freq(q) != unit or not REV.search(q) or PROD.search(q) or "?" in q:
+    if " ".join(q.split()) not in " ".join(observation.split()) or "?" in q:
         return None
     if BAD.search(q) or CORRECTION.search(q) or TRAJECTORY.search(q) or not financial_owner_ok(q, ""):
         return None
-    if any(name(x) != name(subject) and named(x, q) for x in entities.values()):
+    return None if any(name(x) != name(subject) and named(x, q) for x in entities.values()) else q
+
+
+def _checked_quote_count(subject, row, observation, value, unit, entities):
+    """The day a typed count of lab customers was stated, if its own quotation carries the count."""
+    q, day = _quote_of(subject, row, observation, entities), row.get("statement_at")
+    if not q or row.get("scope_kind") != "cohort" or not date_bounds(day) or counts(q) != [value]:
+        return None
+    return day if re.search(r"\b(customers?|clients?|buyers?)\b", q, re.I) else None
+
+
+def _checked_quote_period(subject, row, observation, value, unit, entities):
+    """The month or year a typed company revenue claim measures, if its own quotation carries all of it."""
+    q, period = _quote_of(subject, row, observation, entities), row.get("period")
+    if not q or row.get("scope_kind") != "company" or not date_bounds(period):
+        return None
+    if amounts(q) != [value] or freq(q) != unit or not REV.search(q) or PROD.search(q):
         return None
     if economic_basis(row["text"]) not in ("unspecified", economic_basis(q)):
         return None

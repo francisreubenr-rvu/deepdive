@@ -254,6 +254,44 @@ class Integration(Server):
         self.assertEqual((len(r['peers']), r['gaps']), (5, []))
         self.assertEqual([p['social_posts'] + p['actual_videos'] for p in r['peers']], [[]] * 5)
 
+    def test_10_a_stopped_run_is_deleted_with_what_it_left(self):
+        j = self.run_job('CUSTOM EMPHASIS: synthetic request to delete')
+        run = self.tmp.name + '/data/runs/' + j['id']
+        before = self.api('/api/evidence/stats')['reports']
+        self.assertEqual(self.api('/api/evidence/report/' + j['id'])['run_id'], j['id'])
+        self.assertEqual(self.api('/api/runs/' + j['id'] + '/remove', {}), {'id': j['id'], 'deleted': True})
+        self.assertFalse(os.path.exists(run))
+        self.assertNotIn(j['id'], [x['id'] for x in self.api('/api/runs')])
+        self.assertEqual(self.api('/api/evidence/stats')['reports'], before - 1)
+        with self.assertRaises(urllib.error.HTTPError) as gone:
+            self.api('/api/runs/' + j['id'] + '/remove', {})
+        self.assertEqual(gone.exception.code, 404)
+
+    def test_11_a_delete_is_refused(self):
+        runs = pathlib.Path(self.tmp.name, 'data/runs')
+        outside = pathlib.Path(self.tmp.name, 'outside')
+        outside.mkdir()
+        (outside / 'job.json').write_text('{"state": "ready"}')
+        (runs / ('b' * 32)).symlink_to(outside)
+        live = runs / ('c' * 32)
+        live.mkdir()
+        try:
+            refused = [('b' * 32, 400), ('nothex', 404), ('..%2F..%2Foutside', 404), ('d' * 32, 404)]
+            for state in ('queued', 'running'):
+                (live / 'job.json').write_text(json.dumps({'id': live.name, 'state': state}))
+                refused.append((live.name, 400))
+                for id, code in refused:
+                    with self.subTest(id=id, state=state), self.assertRaises(urllib.error.HTTPError) as no:
+                        self.api('/api/runs/' + id + '/remove', {})
+                    self.assertEqual(no.exception.code, code)
+                refused = []
+            self.assertTrue((outside / 'job.json').exists())
+            self.assertTrue((live / 'job.json').exists())
+        finally:
+            (runs / ('b' * 32)).unlink()
+            (live / 'job.json').unlink()
+            live.rmdir()
+
     def test_09_the_data_use_warning_is_above_the_consent(self):
         with urllib.request.urlopen(self.url + '/', timeout=8) as f:
             page = f.read().decode()

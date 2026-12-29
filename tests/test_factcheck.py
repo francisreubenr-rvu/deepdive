@@ -222,6 +222,23 @@ class RestOfTheReport(unittest.TestCase):
         self.assertEqual([r['id'] for r in out['target']['commercial_observations']], ['C1'])
         self.assertIn('raised $20 million', out['evidence'][0]['observation'])
 
+    def test_a_competitor_figure_is_checked_like_the_targets(self):
+        good = {
+            'id': 'C1',
+            'field': 'funding',
+            'source_ids': ['E1'],
+            'text': 'Rival raised $75 million in 2024.',
+            'quote': 'Rival raised $75 million in 2024.',
+        }
+        doc = dossier()
+        peer = copy.deepcopy(doc['target'])
+        off_page = {**good, 'id': 'C2', 'quote': 'Rival raised $75 million in its last round.'}
+        peer.update(name='Rival', official_domain='https://rival.com', commercial_observations=[good, off_page])
+        doc['peers'] = [peer]
+        doc['lead_magnet_pipeline'] = {'handoff': {'peers': [{'name': 'Rival'}]}}
+        out = bind(doc)
+        self.assertEqual([r['id'] for r in out['peers'][0]['commercial_observations']], ['C1'])
+
     def test_a_badly_formed_optional_detail_does_not_cost_the_report(self):
         row = {
             'id': 'C1',
