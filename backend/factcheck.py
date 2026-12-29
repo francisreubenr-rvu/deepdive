@@ -538,6 +538,12 @@ def _optional_details(row, as_of):
     for key in ("measure_at", "statement_at", "recorded_at"):
         if row.get(key) is not None and not past_date(row[key], as_of):
             row.pop(key)
+    if "date_source_ids" in row:
+        dates = row["date_source_ids"]
+        dates = [i for i in dates if isinstance(i, str) and i] if isinstance(dates, list) else []
+        row["date_source_ids"] = list(dict.fromkeys(dates))[:20]
+        if not dates:
+            row.pop("date_source_ids")
     period = row.get("period")
     if "period" in row and (
         not isinstance(period, str)

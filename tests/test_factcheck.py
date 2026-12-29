@@ -243,6 +243,14 @@ class RestOfTheReport(unittest.TestCase):
             past('2026', '2026-07-14') or past('2026-07', '2026-07-14') or past('2026-07-15', '2026-07-14')
         )
 
+    def test_repeated_date_sources_are_merged(self):
+        row = {'date_source_ids': ['E1', 'E1', 'E2', None]}
+        d.factcheck._optional_details(row, '2026-12-28')
+        self.assertEqual(row, {'date_source_ids': ['E1', 'E2']})
+        row = {'date_source_ids': 'E1'}
+        d.factcheck._optional_details(row, '2026-12-28')
+        self.assertEqual(row, {})
+
     def test_a_badly_formed_source_date_is_left_out(self):
         doc = dossier()
         doc['evidence'][0].update(published_at='March 2026', observed_on='2026')

@@ -220,6 +220,29 @@ def unread_section(rows):
     )
 
 
+def drop_failing_figures(doc, problems):
+    """Leave out the commercial figures that break a rule, when nothing else does. Returns whether any was left out."""
+    found = [line for line in problems.splitlines() if line.startswith('FAIL')]
+    rows = [re.search(r'target\.commercial_observations\[(\d+)\]', line) for line in found]
+    if not rows or not all(rows):
+        return False
+    bad = {int(m[1]) for m in rows}
+    target = doc['target']
+    kept = [r for i, r in enumerate(target['commercial_observations']) if i not in bad]
+    ids = {r.get('id') for r in kept}
+    for r in kept:
+        if r.get('parent_observation_id') not in ids:
+            r.pop('parent_observation_id', None)
+    target['commercial_observations'] = kept
+    n = len(bad)
+    doc['status'] = 'partial'
+    doc['gaps'] = [
+        *doc.get('gaps', []),
+        f'{n} commercial figure{" was" if n == 1 else "s were"} left out because the details were incomplete or inconsistent.',
+    ]
+    return True
+
+
 def deepdive_worker(id):
     folder = RUNS / id
     start = time.monotonic()
@@ -254,7 +277,12 @@ def deepdive_worker(id):
                 raise ValueError('Incorrect frozen cutoff')
             if not isinstance(d.get('target', {}).get('commercial_observations'), list):
                 raise ValueError('Commercial observation array required.')
-            receipt = base.validate(d, folder)
+            try:
+                receipt = base.validate(d, folder)
+            except ValueError as exc:
+                if not drop_failing_figures(d, str(exc)):
+                    raise
+                receipt = base.validate(d, folder)
             markdown = base.md(d)
         else:
             receipt = validate_result(kind, d, ctx)

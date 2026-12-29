@@ -637,6 +637,24 @@ class Sections(unittest.TestCase):
         self.assertEqual(done['ai_calls'], 10)
         self.assertEqual(len(done['unread_pages']), 12)  # 36 kept, 24 opened
 
+    def test_one_bad_figure_does_not_cost_the_report(self):
+        import workbench as w
+
+        doc = {
+            'status': 'complete',
+            'gaps': [],
+            'target': {
+                'commercial_observations': [{'id': 'a'}, {'id': 'b', 'parent_observation_id': 'a'}, {'id': 'c'}]
+            },
+        }
+        figure = 'FAIL: target.commercial_observations[0]: invalid period_kind'
+        self.assertFalse(w.drop_failing_figures(doc, figure + '\nFAIL: scope.offer missing'))
+        self.assertFalse(w.drop_failing_figures(doc, 'Traceback'))
+        self.assertEqual(len(doc['target']['commercial_observations']), 3)
+        self.assertTrue(w.drop_failing_figures(doc, figure))
+        self.assertEqual(doc['target']['commercial_observations'], [{'id': 'b'}, {'id': 'c'}])
+        self.assertEqual((doc['status'], len(doc['gaps'])), ('partial', 1))
+
     def test_a_specialist_report_is_written_in_sections(self):
         with Limited() as s:
             done = research(s, 'technical')
