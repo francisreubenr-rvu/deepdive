@@ -249,7 +249,10 @@ function renderSetup(s) {
     native ? settings : null,
     s.tavily ? null : safeLink('https://app.tavily.com/', 'Get a Tavily key'),
   );
-  step('Reopen DeepDive', E('p', 'A saved key is read when DeepDive starts. Settings has a Reopen DeepDive now button.'));
+  step(
+    'Reopen DeepDive',
+    E('p', 'A saved key is read when DeepDive starts. Settings has a Reopen DeepDive now button.'),
+  );
   const result = E('p', '', 'test-result');
   result.setAttribute('role', 'status');
   const test = E('button', 'Test key', 'secondary');
