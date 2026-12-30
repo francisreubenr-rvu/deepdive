@@ -310,6 +310,7 @@ class Failures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, keys('deepseek', 'openai'), Fake(reply) as fake:
             r = run(folder, 'deepseek', 'openai')[0]
             out = r.synth('TASK', validate)
+            self.assertEqual((r.folder / 'draft.txt').read_text(), '{"fixed": 1}')
         return out, [pid_of(x[0]) for x in fake.seen], r
 
     def test_a_rejected_answer_gets_one_repair_then_the_next_provider(self):

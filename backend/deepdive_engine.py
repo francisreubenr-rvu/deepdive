@@ -1,6 +1,6 @@
 """DeepDive's bounded research orchestration. No Codex, inherited provider login, or paid OpenCode lane."""
 
-import http.client
+import contextlib, http.client
 import json
 import os
 from pathlib import Path
@@ -1335,6 +1335,9 @@ class Run:
                 except EngineError as exc:
                     failure = exc
                     break
+                # Kept with the run, so that a withheld claim can be traced. Failing to save it must not cost the report.
+                with contextlib.suppress(OSError):
+                    (self.folder / 'draft.txt').write_text(raw, encoding='utf-8')
                 try:
                     return validate(parse_json(raw), included)
                 except REJECTED as exc:
