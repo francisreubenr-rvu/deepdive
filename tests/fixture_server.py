@@ -178,7 +178,7 @@ def api(h, p, body=None, secret=None, timeout=45):
     if h != 'api.tavily.com':
         assert p in ('/openai/v1/chat/completions', '/chat/completions', '/v1beta/openai/chat/completions')
         t = body['messages'][-1]['content']
-        assert not body.get('tools') and not body.get('stream')
+        assert not body.get('tools') and bool(body.get('stream')) == h.startswith('generativelanguage')
         if 'FORCE GROQ FAILURE' in t and not t.startswith('Plan searches'):
             raise d.EngineError('Synthetic timeout.')
         if t.startswith('Plan searches'):

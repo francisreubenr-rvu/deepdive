@@ -15,7 +15,7 @@ STORED = (
 _PREFIXED = re.compile(r'(?i)(?<![a-z0-9])(?:(?:sk|tvly|gsk)[-_]|gh[pousr]_|github_pat_|bearer[\s_-]+)([\w.~+/=-]+)')
 # Anthropic, OpenRouter and Google keys have their own shapes, with short runs between the separators.
 _VENDOR = re.compile(
-    r'(?<![A-Za-z0-9])(?:(?i:sk-(?:ant|or)-)(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,})'
+    r'(?<![A-Za-z0-9])(?:(?i:sk-(?:ant|or)-)(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{30,}|AQ\.[A-Za-z0-9_-]{20,})'
 )
 _LABELLED = re.compile(r'(?i)\bapi[\s_-]?key\s*[:=]\s*["\']?([^\s"\']+)')
 _LONG = re.compile(r'[A-Za-z0-9_=-]{40,}')

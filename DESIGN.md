@@ -1,31 +1,31 @@
 # DeepDive design system
 
-A marked-up paperback. Research is reading with a pen in your hand, so the interface is warm paper, black ink, one ballpoint blue, and a yellow highlighter that means exactly one thing: this passage was found on the page it cites.
+A cut-paper sea. The owner supplied four references on 29 December 2026 (Craft, Duna, Snip, Terra) and they agree: torn paper in layers, a landscape across the top, a cream ground, a large calm serif headline, plain sans text, black pill buttons, and soft coloured paper cards held with tape. DeepDive's own version is the sea in cross-section: sun and headland above the waterline, torn blue sheets getting deeper below it. The deeper you go in the page, the closer you are to the evidence.
 
 ## Principles
 
-1. The highlighter is the one memorable element. It marks quoted evidence that passed the check, and nothing else. Never a button, a heading or a decoration.
-2. The task comes first. On a 1160 x 760 window, the subject field and the Run button are both visible without scrolling.
-3. Say each thing once. No panel exists to fill space, and an empty state says what to do next.
-4. Show state honestly: what is running, which provider, what it has used, what was left out and why.
+1. The collage is the one memorable thing. It is large on Research, a shallow strip on the other screens, and absent beside text that has to be read. Everything around it is quiet.
+2. The task comes first. On a 1160 x 760 window, the subject field and the Run button are both visible without scrolling, on a paper sheet that overlaps the collage.
+3. The yellow highlighter still means exactly one thing: this passage was found on the page it cites. No decoration uses that yellow. The collage's ochre is browner on purpose.
+4. Paper is real material: grain, an irregular torn edge with a pale fibrous lip, a soft shadow falling down and to the right. Never a zigzag, a sine wave or a CSS polygon standing in for a tear.
+5. Say each thing once. Show state honestly: what is running, which provider, what it used, what was left out and why.
 
 ## Colour
 
 | Token | Value | Role |
 |---|---|---|
-| --paper | #F4EDDD | Window ground, with a 24px grid of --grid lines |
-| --grid | rgba(74, 58, 28, .055) | Grid lines. Ground only, never on a sheet |
-| --sheet | #FFFDF6 | Forms, reports, rows |
-| --shade | #EAE1CC | Selected rows, table heads, tracks |
-| --ink | #211E19 | Text, borders of controls |
-| --ink-2 | #5A5345 | Secondary text |
-| --rule | #D3C8B0 | Dividers |
-| --blue | #1C3F9E | Links, primary button, selection, focus ring |
-| --marker | #FFE36E | Evidence that passed the check |
-| --red | #A3241B | Errors and destructive actions |
-| --amber | #7A4E00 | Estimated, partial, waiting |
+| --paper | #F5F1E8 | Window ground, with faint paper grain. No grid |
+| --sheet | #FFFDF8 | Forms, reports, rows |
+| --shade | #EBE4D4 | Selected rows, table heads, tracks |
+| --ink | #1F2124 | Text, primary buttons |
+| --ink-2 | #55565A | Secondary text |
+| --rule | #DDD5C4 | Dividers |
+| --blue | #2B5C94 | Links, selection, focus ring, progress |
+| --marker | #FFE36E | Evidence that passed the check, nothing else |
+| --red | #A3341F | Errors and destructive actions |
+| --amber | #7D5200 | Estimated, partial, waiting |
 
-No green, no violet, no gradients, no blurred shadows, no dark panels. State is never shown by colour alone.
+Collage papers, used only in artwork and card grounds: sky #EFE3CF, sun #C9683F, ochre #DDA23A, sea #7FA9CF, #4C80B4, #2F6199, #1F4470, olive #59684A (one headland, never a scheme), kraft #C09A72. Card tints: sand #F0E6D3, sky #D5E2EF, sage #DAE2D0, clay #F2DACB. No violet, no glow, no gradients in the interface; artwork may shade.
 
 ## Type
 
@@ -33,39 +33,42 @@ System fonts that ship with macOS, so nothing is downloaded or bundled.
 
 | Role | Face | Size / line |
 |---|---|---|
-| Screen title | Charter 700 | 30 / 1.15 |
-| Section title | Charter 700 | 20 / 1.25 |
-| Reading text | Charter 400 | 17 / 1.6, at most 68 characters |
-| Interface text, labels, buttons | Charter 400 and 700 | 15 / 1.4 |
+| Research headline | New York (ui-serif), 500 | 46 / 1.06, tracking -.02em, two lines at most |
+| Screen and report title | New York, 500 | 34 / 1.12 |
+| Section title | New York, 600 | 21 / 1.25 |
+| Report reading text | New York, 400 | 17 / 1.62, at most 68 characters |
+| Interface text, labels, buttons | Avenir Next, 400, 500 and 600 | 15 / 1.45 |
 | Figures, model names, addresses, times, counts | ui-monospace, SF Mono, Menlo | 13 / 1.45 |
 
-Stack: `Charter, 'Iowan Old Style', Georgia, serif`. Mono is for machine facts only, never for ordinary labels. Sentence case everywhere. No label above a title. Nothing under 13px.
+Stacks: `ui-serif, 'New York', Charter, Georgia, serif` and `'Avenir Next', Avenir, -apple-system, sans-serif`. Mono is for machine facts only. Sentence case everywhere. No label above a title. Nothing under 13px.
 
 ## Shape and controls
 
-- Radius 4px on controls and sheets. One radius.
-- Buttons are physical keys: 1.5px ink border, a hard 0 3px 0 ink edge, no blur. Pressed: moves down 3px and the edge disappears. Primary is blue with white text; secondary is sheet with ink text; destructive has red text and edge. A quiet action is an underlined link.
-- One primary button on a screen.
-- Fields: sheet ground, 1.5px ink border, label above, help below, error below in red with a word, not only a colour. Height 44px.
+- Buttons are pills, 40px high. Primary is ink with paper text; secondary is sheet with a 1px ink-2 border; destructive has red text and border. Pressed: 1px down. A quiet action is an underlined link. One primary button on a screen.
+- Fields: sheet ground, 1px #8F897C border, radius 10px, height 44px, label above, help below, error below in red with a word.
+- Sheets: torn on the edge that meets artwork, otherwise radius 14px, with one soft shadow (0 1px 2px, 0 10px 28px, ink at .06 and .08). No sheet inside a sheet: divide with rules.
+- Tape marks a chosen or pinned thing: the selected research type, and nothing else.
 - Focus: 3px blue outline, 2px offset, on everything that can be focused.
-- Sheets have a 1px rule border and no shadow. No sheet inside a sheet: divide with rules.
+
+## Artwork
+
+Made by `scripts/make_art.py` in this repository, from noise and layered sheets, so it is ours and can be regenerated. Shipped as WebP in `backend/public/art`, under 700 KB in total. Always decorative (empty alt or a CSS background). Nothing in it may look like a chart or a fact. The PDF and print views leave it out.
 
 ## Layout
 
-Header 56px: wordmark, three sections, Settings. Content at most 1080px, 32px gutters, 16px on a phone. Spacing 4, 8, 12, 16, 24, 32, 48.
+Header 60px on paper: wordmark, three sections, Settings as a pill. Content at most 1080px, 32px gutters, 16px on a phone. Spacing 4, 8, 12, 16, 24, 32, 48.
 
 Research, 1160 wide:
 
-    What should DeepDive research?
-    +-- request ------------------+  +-- this run (sticky) ---+
-    | [Company|Lead|Market|Tech]  |  | 1 Groq   gpt-oss-120b  |
-    | Company  [______________]   |  | 2 DeepSeek             |
-    | What matters most [______]  |  | Search   Tavily        |
-    |          [______________]   |  | Up to 12 calls, 8 srch |
-    | > Website, market, pages    |  | [ ] I approve ...      |
-    | > Limits                    |  | [ Run research ]       |
-    +-----------------------------+  +------------------------+
-    Recent reports: rows, only when there are any
+    header
+    ~~~~ collage, full width, about 300px: sky, sun, headland, torn sea ~~~~
+      What should DeepDive research?            (headline on the sky paper)
+      +-- torn sheet: request --------+  +-- torn sheet: this run ---+
+      | [card][card][card][card] type |  | route, limits, consent    |
+      | Company  [________________]   |  | ( Run research )          |
+      | What matters most [_______]   |  +---------------------------+
+      +-------------------------------+
+    Recent reports on plain paper, then a kraft seabed footer strip
 
 With no usable provider, the right side becomes the setup: choose a provider, get a key, save it in Settings, test it. That is a real sequence, so it is numbered. Below 860px the run sheet follows the request.
 

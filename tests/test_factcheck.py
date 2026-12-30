@@ -222,6 +222,35 @@ class RestOfTheReport(unittest.TestCase):
         self.assertEqual([r['id'] for r in out['target']['commercial_observations']], ['C1'])
         self.assertIn('raised $20 million', out['evidence'][0]['observation'])
 
+    def test_a_date_missing_from_the_quotation_costs_the_wording_and_not_the_figure(self):
+        quote = 'The company raised $20 million in Series B funding'
+        row = {'id': 'C1', 'field': 'funding', 'source_ids': ['E1'], 'quote': quote}
+        rows = [
+            {**row, 'text': 'On November 20, 2031, Acme said it raised $20 million.'},
+            {**row, 'id': 'C2', 'text': 'On November 20, 2031, Acme said it raised $21 million.'},
+        ]
+        kept = bind(dossier(commercial_observations=rows))['target']['commercial_observations']
+        self.assertEqual([r['id'] for r in kept], ['C1'])
+        self.assertIn(quote, kept[0]['text'])
+        self.assertNotIn('2031', kept[0]['text'])
+
+    def test_a_competitor_figure_is_checked_like_the_targets(self):
+        good = {
+            'id': 'C1',
+            'field': 'funding',
+            'source_ids': ['E1'],
+            'text': 'Rival raised $75 million in 2024.',
+            'quote': 'Rival raised $75 million in 2024.',
+        }
+        doc = dossier()
+        peer = copy.deepcopy(doc['target'])
+        off_page = {**good, 'id': 'C2', 'quote': 'Rival raised $75 million in its last round.'}
+        peer.update(name='Rival', official_domain='https://rival.com', commercial_observations=[good, off_page])
+        doc['peers'] = [peer]
+        doc['lead_magnet_pipeline'] = {'handoff': {'peers': [{'name': 'Rival'}]}}
+        out = bind(doc)
+        self.assertEqual([r['id'] for r in out['peers'][0]['commercial_observations']], ['C1'])
+
     def test_a_badly_formed_optional_detail_does_not_cost_the_report(self):
         row = {
             'id': 'C1',
@@ -242,6 +271,14 @@ class RestOfTheReport(unittest.TestCase):
         self.assertFalse(
             past('2026', '2026-07-14') or past('2026-07', '2026-07-14') or past('2026-07-15', '2026-07-14')
         )
+
+    def test_repeated_date_sources_are_merged(self):
+        row = {'date_source_ids': ['E1', 'E1', 'E2', None]}
+        d.factcheck._optional_details(row, '2026-12-28')
+        self.assertEqual(row, {'date_source_ids': ['E1', 'E2']})
+        row = {'date_source_ids': 'E1'}
+        d.factcheck._optional_details(row, '2026-12-28')
+        self.assertEqual(row, {})
 
     def test_a_badly_formed_source_date_is_left_out(self):
         doc = dossier()

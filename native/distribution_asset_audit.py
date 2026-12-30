@@ -6,7 +6,7 @@ import bundle_resources
 
 SECRETS = re.compile(
     r"\b(?:sk|tvly|rk)-[A-Za-z0-9_-]{20,}|\bgsk_[A-Za-z0-9]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}|\bAKIA[A-Z0-9]{16}\b|"
-    r"\bAIza[A-Za-z0-9_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"\bAIza[A-Za-z0-9_-]{30,}|\bAQ\.[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
 )
 HOMES = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+/")
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@(?!example\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
@@ -25,6 +25,8 @@ def audit(root):
     names = {n for n, _ in files}
 
     for name, path in files:
+        if name.endswith('.webp'):
+            continue
         text = path.read_text(encoding='utf-8')
         if name.endswith('.py'):
             for node in ast.walk(ast.parse(text, name)):
@@ -50,6 +52,8 @@ def audit(root):
         if p.is_file()
     ]
     for name, path in shipped:
+        if name.endswith('.webp'):  # compressed pixels, not text
+            continue
         text = path.read_text(encoding='utf-8', errors='replace')
         for what, pattern in (
             ('something shaped like a credential', SECRETS),

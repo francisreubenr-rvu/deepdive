@@ -89,6 +89,12 @@ class TwoRounds(unittest.TestCase):
         self.assertIn('competes with Bolt Robotics', r.groq[1])
         self.assertEqual(r.run.peers, ['Bolt Robotics'], 'a name that is on no page is not carried forward')
 
+    def test_both_plans_ask_for_more_than_news(self):
+        first, second = Research().groq[:2]
+        for prompt in (first, second):
+            for wanted in ('interviews', 'videos or podcasts', 'Reddit', 'Hacker News'):
+                self.assertIn(wanted, prompt)
+
     def test_a_competitors_home_page_is_opened_without_a_search(self):
         found = {'peers': ['Bolt Robotics'], 'sites': ['https://www.boltrobotics.com'], 'queries': ['Bolt revenue']}
         r = Research(again=json.dumps(found))

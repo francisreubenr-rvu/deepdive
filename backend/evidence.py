@@ -160,6 +160,8 @@ class EvidenceStore:
                 with self._db() as db:
                     # Serialize fingerprint check + replacement across concurrent requests.
                     db.execute("BEGIN IMMEDIATE")
+                    if not p.is_file():  # deleted since it was read
+                        continue
                     old = db.execute("SELECT digest FROM report WHERE id=?", (folder.name,)).fetchone()
                     if old is not None and old["digest"] == digest:
                         tally["unchanged"] += 1
@@ -169,6 +171,17 @@ class EvidenceStore:
             except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error) as exc:
                 tally["errors"].append({"run_id": folder.name, "error": str(exc)})
         return tally
+
+    def forget(self, run_id):
+        """Drop what a deleted report put here: its claims, reviews and notes, and what only it cited."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM claim WHERE run_id=?", (run_id,))
+            db.execute("DELETE FROM observation WHERE run_id=?", (run_id,))
+            db.execute("DELETE FROM membership WHERE run_id=?", (run_id,))
+            db.execute("DELETE FROM report WHERE id=?", (run_id,))
+            db.execute("DELETE FROM entity WHERE id NOT IN (SELECT entity_id FROM membership)")
+            db.execute("DELETE FROM source WHERE id NOT IN (SELECT source_id FROM observation)")
 
     def _import(self, db, rid, digest, dossier):
         s = dossier["scope"]

@@ -1,7 +1,7 @@
 """The AI providers a person can bring a key for: one table, one transport, one settings file.
 
 Hosts and paths are fixed here and never taken from input, so a key only ever goes to its own provider.
-Provider error bodies are never read."""
+Provider error bodies are never shown. Only Google's is read, to pick one of our own sentences."""
 
 import datetime
 import email.utils
@@ -49,7 +49,7 @@ class Refused(EngineError):
 
 
 class BadKey(Refused):
-    """HTTP 401 or 403."""
+    """HTTP 401 or 403, or Google's HTTP 400 for a key it does not know."""
 
     lasting = True
 
@@ -83,6 +83,10 @@ class Overloaded(Refused, Capacity):
     """HTTP 503 or 529."""
 
 
+class Silent(EngineError):
+    """The provider took the request and then sent nothing at all. It may have been billed."""
+
+
 class Unreachable(Refused):
     """No connection was made, so nothing was sent."""
 
@@ -90,8 +94,29 @@ class Unreachable(Refused):
 # A rate limit that lasts longer than this is not waited for.
 LONGEST_WAIT = 120
 MAX_RESPONSE = 2_000_000
+# A streamed answer keeps sending, so this long without a byte means the connection or the request is dead.
+QUIET_SECONDS = 180
+# Each streamed event repeats the wrapper around a few words.
+MAX_STREAM = 20_000_000
 # A provider's model list is larger than any answer.
 MAX_LIST = 8_000_000
+MAX_ERROR = 16_000
+GOOGLE = 'generativelanguage.googleapis.com'
+NEW_KEY = 'Make a new key at aistudio.google.com/apikey'
+GOOGLE_BLOCKS = {
+    'API_KEY_ANDROID_APP_BLOCKED': (
+        f'Google says this key is limited to an Android app. {NEW_KEY}, or remove that limit in Google Cloud.'
+    ),
+    'API_KEY_SERVICE_BLOCKED': (
+        f'Google says this key is limited to other services. {NEW_KEY}, or allow the Gemini API for it in Google Cloud.'
+    ),
+    'API_KEY_HTTP_REFERRER_BLOCKED': (
+        f'Google says this key is limited to a website. {NEW_KEY}, or remove that limit in Google Cloud.'
+    ),
+    'SERVICE_DISABLED': (
+        f"Google says the Gemini API is off for this key's project. Turn it on in Google Cloud, or {NEW_KEY.lower()}."
+    ),
+}
 MAYBE_BILLED = ' The request may have been billed, so it was not sent again.'
 MODEL_ID = re.compile(r'^[a-z0-9][a-z0-9._:/-]{1,100}$')
 NOT_TEXT = ('whisper', 'tts', 'guard', 'embedding')
@@ -184,6 +209,8 @@ PROVIDERS = {
         'write_room': 16000,
         'max_output': 65536,
         'search': False,
+        # Whole answers were seen to go silent for 15 minutes. A stream shows at once that it is alive.
+        'stream': True,
     },
     'openrouter': {
         'label': 'OpenRouter',
@@ -248,9 +275,56 @@ def seconds_until(retry_after):
         return None
 
 
-def check_status(host, code, retry_after=None):
+def google_problem(code, body):
+    """Our sentence for Google's error, or None to treat it like any other provider's. Google's words are never kept."""
+    try:
+        data = json.loads(body)
+        error = (data[0] if isinstance(data, list) else data)['error']
+        message = str(error.get('message', '')).lower()
+        reasons = {str(d.get('reason')) for d in _dicts(error.get('details'))}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+        message, reasons = '', set()
+    if code == 400:
+        words = ('valid api key', 'api key not valid', 'invalid auth key', 'api key expired')
+        if 'API_KEY_INVALID' in reasons or any(w in message for w in words):
+            return f'Google says this key is not valid. Copy the whole key, or {NEW_KEY.lower()}.'
+        return None
+    if code == 402:
+        return 'Google says there is no prepaid credit left. Add credit in Google AI Studio.'
+    if code not in (401, 403):
+        return None
+    for reason, sentence in GOOGLE_BLOCKS.items():
+        if reason in reasons:
+            return sentence
+    if 'FREE_TIER_VERIFICATION_REQUIRED' in reasons or 'free_tier_verification_required' in message:
+        return 'Google wants this account verified. Verify a phone number or set up billing in Google AI Studio.'
+    if 'leaked' in message:
+        return f'Google blocked this key because it was reported leaked. Delete it. {NEW_KEY}.'
+    if 'BILLING_DISABLED' in reasons or 'billing' in message:
+        return "Google reports a billing problem on this key's project. Check billing in Google AI Studio."
+    if 'denied' in message and 'project' in message:
+        return "Google denied this key's project access. Make a key in another project, or contact Google support."
+    if code == 401:
+        return f'Google did not accept this key. A new key can take a minute to work: test again. If not, {NEW_KEY.lower()}.'
+    return f'Google refused access for this key. {NEW_KEY}. An older AIza key must be restricted to the Gemini API.'
+
+
+def error_body(host, r):
+    """The start of Google's explanation of a failure. Nothing is read from other providers."""
+    if host != GOOGLE or r.status == 200:
+        return b''
+    try:
+        return r.read(MAX_ERROR)
+    except (OSError, http.client.HTTPException):
+        return b''
+
+
+def check_status(host, code, retry_after=None, body=b''):
     if code == 200:
         return
+    problem = google_problem(code, body) if host == GOOGLE else None
+    if problem:
+        raise (NoCredit if code == 402 else BadKey)(problem)
     if code in (401, 403):
         raise BadKey(host + ' rejected authentication or access.')
     if code == 402:
@@ -273,14 +347,41 @@ def check_status(host, code, retry_after=None):
     raise EngineError(message + MAYBE_BILLED)
 
 
+def read_stream(r, heard):
+    """Join a streamed Chat Completions answer into the shape of a whole one. heard() marks every line that arrives."""
+    text, finish, usage, size = [], None, None, 0
+    while line := r.readline(MAX_STREAM + 1):
+        heard()
+        size += len(line)
+        if size > MAX_STREAM:
+            raise EngineError('Provider response exceeded the size limit.' + MAYBE_BILLED)
+        if not line.startswith(b'data:') or line[5:].strip() == b'[DONE]':
+            continue
+        event = json.loads(line[5:])
+        if not isinstance(event, dict):
+            continue
+        # Google counts so far in every event, others only in the last. The latest is the total either way.
+        usage = event.get('usage') or usage
+        for choice in _dicts(event.get('choices'))[:1]:
+            delta = choice.get('delta')
+            if isinstance(delta, dict) and isinstance(delta.get('content'), str):
+                text.append(delta['content'])
+            finish = choice.get('finish_reason') or finish
+    if finish is None:
+        raise ValueError('The stream ended early.')
+    return {'choices': [{'finish_reason': finish, 'message': {'content': ''.join(text)}}], 'usage': usage}
+
+
 def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
     """POST a request and return (response object, tokens-a-minute limit or None).
 
-    A watcher ends the call at the deadline, or as soon as the person presses Stop. Only connecting is
-    retried: once the request has been sent it may be billed, whatever happens to the connection afterwards."""
+    A watcher ends the call at the deadline, as soon as the person presses Stop, or when a streamed answer
+    goes quiet. Only connecting is retried: once the request has been sent it may be billed, whatever happens to the connection afterwards."""
     end = time.monotonic() + seconds
     done = threading.Event()
     stopped = []
+    streamed = bool(body.get('stream'))
+    last = [time.monotonic(), False]  # when something last arrived, and whether anything has
     for attempt in range(2):
         conn = http.client.HTTPSConnection(host, timeout=20)
         try:
@@ -296,15 +397,21 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
 
     def watch():
         while not done.wait(0.25):
-            if cancel() or time.monotonic() > end:
-                stopped.append('cancel' if cancel() else 'time')
+            now = time.monotonic()
+            quiet = streamed and now - last[0] > QUIET_SECONDS
+            if cancel() or now > end or quiet:
+                stopped.append('cancel' if cancel() else 'time' if now > end else 'quiet')
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
                 return
 
+    def heard():
+        last[:] = time.monotonic(), True
+
     try:
+        last[0] = time.monotonic()
         sock.settimeout(None)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         threading.Thread(target=watch, daemon=True).start()
@@ -318,10 +425,12 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
         r = conn.getresponse()
         limit = token_limit(r.getheader('x-ratelimit-limit-tokens'))
         try:
-            check_status(host, r.status, r.getheader('retry-after'))
+            check_status(host, r.status, r.getheader('retry-after'), error_body(host, r))
         except EngineError as exc:
             exc.tpm = limit
             raise
+        if streamed:
+            return read_stream(r, heard), limit
         blob = r.read(MAX_RESPONSE + 1)
         if len(blob) > MAX_RESPONSE:
             raise EngineError('Provider response exceeded the size limit.' + MAYBE_BILLED)
@@ -335,6 +444,9 @@ def http_chat(host, path, body, send_headers, seconds, cancel=lambda: False):
         conn.close()
     if 'cancel' in stopped:
         raise Stopped('Stopped.')
+    if 'quiet' in stopped:
+        why = f'{host} sent nothing for {round(QUIET_SECONDS / 60)} minutes.'
+        raise EngineError(why + MAYBE_BILLED) if last[1] else Silent(why + ' The request may have been billed.')
     if stopped:
         raise EngineError(f'{host} did not finish within {round(seconds / 60)} minutes.' + MAYBE_BILLED)
     raise EngineError('The connection to ' + host + ' ended before its answer was complete.' + MAYBE_BILLED)
@@ -346,7 +458,7 @@ def get_json(host, path, send_headers, timeout=15):
     try:
         conn.request('GET', path, None, {'Accept': 'application/json', 'User-Agent': 'DeepDive/1.0'} | send_headers)
         r = conn.getresponse()
-        check_status(host, r.status, r.getheader('retry-after'))
+        check_status(host, r.status, r.getheader('retry-after'), error_body(host, r))
         blob = r.read(MAX_LIST + 1)
         if len(blob) > MAX_LIST:
             raise EngineError(host + ' sent a list that is too large.')
@@ -408,6 +520,8 @@ def send(pid, model, system, prompt, maximum, effort, seconds, cancel):
             body['reasoning'] = {'effort': level}
         elif level:
             body['reasoning_effort'] = level
+        if p.get('stream'):
+            body.update(stream=True, stream_options={'include_usage': True})
         if level and pid == 'groq':
             body['include_reasoning'] = False
     response, tpm = http_chat(p['host'], p['chat'], body, headers(pid), seconds, cancel)
@@ -549,11 +663,15 @@ def check_key(pid):
         if 'check' in p:
             get_json(p['host'], p['check'], headers(pid))
         listed = get_json(p['host'], p['models'], headers(pid))
-    except BadKey:
-        reason = p['label'] + ' rejected this key.'
-    except NoCredit:
+    except BadKey as exc:
+        # Google's refusals already carry our sentence for the cause.
+        reason = str(exc) if p['host'] == GOOGLE else p['label'] + ' rejected this key.'
+    except NoCredit as exc:
         reason = (
-            p['label'] + ' says there is no credit left on this account. Add credit there, or use another provider.'
+            str(exc)
+            if p['host'] == GOOGLE
+            else p['label']
+            + ' says there is no credit left on this account. Add credit there, or use another provider.'
         )
     except RateLimited:
         reason = p['label'] + ' is rate limiting this key. Try again later.'

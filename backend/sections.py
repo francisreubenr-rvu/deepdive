@@ -67,17 +67,29 @@ FACT_RULES = (
     'its subsidiary, a group and a brand, and customers, users and downloads apart. Funding is not revenue and a valuation '
     'is neither. Do not infer founder background or a founding date. Code withholds what the page does not support.'
 )
+TYPED = (
+    'those of these that the source states: "period" (the month or year the figure covers, YYYY-MM or YYYY), "unit" '
+    '("USD/month", "USD/year" or "labs"), "scope_kind" ("company" for all its revenue, "product_line", or "cohort" for '
+    'a count of customers) and "statement_at" (the day it was said, YYYY-MM-DD)'
+)
 COMMERCIAL_RULES = (
     'Return {"commercial_observations":[...]}, at most 8 rows for the target, [] if none. Each row is '
     '{"id":"C001","field":"revenue"|"revenue_run_rate"|"product_revenue"|"customer_count"|"relationship"|"funding"|'
     '"valuation"|"contract_value","status":"company_reported"|"source_observation","text","quote","scope","source_ids",'
-    '"as_of"} and may add "period" and "unit"; omit them rather than invent them, and add no other key. text is one '
+    '"as_of"} and may add ' + TYPED + ', and no other key. text is one '
     'attributed statement with the exact subject, amount and unit; it names the company whose number it is; every number '
     'and money amount in it is in quote with the same currency and scale. scope is the business segment and statement '
     'date if known. as_of is the input cutoff. Cite at least one observed source. One row for each distinct measure. Do '
     'not turn a monthly figure into a yearly one, name a customer from an example, call a partner a customer, call a '
     "pace of revenue fiscal revenue or a signed contract, or take a host's question as the speaker's statement. Never "
     'repeat a denied or corrected allegation as fact.'
+)
+PEER_ROWS = (
+    ' Only when a source states the revenue, run rate or customer count of one of these companies, its entry may also '
+    'hold "commercial_observations": at most 4 of {"id","field":"revenue"|"revenue_run_rate"|"product_revenue"|'
+    '"customer_count","status":"company_reported"|"source_observation","text","quote","scope","source_ids","as_of"}, '
+    'plus ' + TYPED + '. '
+    'text names the company, every number in it is in quote, and as_of is the input cutoff. Otherwise leave it out.'
 )
 TERMS = '"positioning_terms":[3 to 5 of {"term","type":"observed"|"normalized","evidence_ids"}]'
 ROW_KEYS = 'label, detail, state (observed|estimated|hypothesis|unknown), source_ids'
@@ -230,7 +242,8 @@ class Competitor:
                 'Return {"peers":[{"name","facts"}]} with one entry for each of these companies, names copied exactly: '
                 + json.dumps(names, ensure_ascii=False)
                 + '. '
-                + FACT_RULES,
+                + FACT_RULES
+                + PEER_ROWS,
                 topics=names_topic(names) + words(*subjects.values()),
                 names=chunk,
                 claims=names,
@@ -288,13 +301,18 @@ class Competitor:
                 {**{k: p.get(k) for k in keys}, 'facts': unknown_facts()} for p in part(answer, 'peers', list)
             ]
         elif step.number <= 6:
-            given = {str(p.get('name')).casefold(): p.get('facts') for p in part(answer, 'peers', list)}
+            given = {str(p.get('name')).casefold(): p for p in part(answer, 'peers', list)}
             for name in step.claims:
-                if not isinstance(given.get(name.casefold()), dict):
+                entry = given.get(name.casefold(), {})
+                if not isinstance(entry.get('facts'), dict):
                     raise ValueError('No facts were returned for ' + name + '.')
+                rows = entry.get('commercial_observations')
+                rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
                 for peer in doc['peers']:
                     if peer['name'] == name:
-                        peer['facts'] = given[name.casefold()]
+                        peer['facts'] = entry['facts']
+                        if rows:
+                            peer['commercial_observations'] = rows
         elif step.number == 7:
             doc['keywords'] = [{**k, 'search_volume': 'unknown'} for k in part(answer, 'keywords', list)]
             # No post or video was collected for a theme to rest on, so each one is a hypothesis.

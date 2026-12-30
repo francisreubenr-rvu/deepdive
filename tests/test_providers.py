@@ -11,7 +11,7 @@ import deepdive_engine as d
 import providers
 import sections
 from test_deepdive import Server
-from test_engine import answer, page
+from test_engine import Provider, answer, page
 
 IDS = list(providers.PROVIDERS)
 MODELS = {p: providers.PROVIDERS[p]['model'] for p in IDS}
@@ -103,6 +103,8 @@ class Fake:
                     return
                 status, value, extra = out
                 data = json.dumps(value).encode()
+                if status == 200 and body and body.get('stream'):
+                    data = streamed(value)
                 self.send_response(status)
                 for k, v in extra.items():
                     self.send_header(k, v)
@@ -135,6 +137,15 @@ class Fake:
         self.patch.stop()
         self.server.shutdown()
         self.server.server_close()
+
+
+def streamed(whole):
+    """A whole Chat Completions answer as the events of a stream, with its text in two parts."""
+    choice = whole['choices'][0]
+    text = choice['message']['content']
+    parts = [{'choices': [{'delta': {'content': t}}]} for t in (text[:3], text[3:])]
+    parts.append({'choices': [{'delta': {}, 'finish_reason': choice['finish_reason']}], 'usage': whole.get('usage')})
+    return ''.join('data: ' + json.dumps(x) + '\n\n' for x in parts).encode() + b'data: [DONE]\n\n'
 
 
 def pid_of(host):
@@ -184,6 +195,7 @@ class Requests(unittest.TestCase):
                 out, (got_host, got_path, headers, body) = self.send(pid)
                 self.assertEqual((got_host, got_path, body[limit]), (host, path, 900))
                 self.assertEqual(body['model'], MODELS[pid])
+                self.assertEqual(body.get('stream'), True if pid == 'gemini' else None)
                 if effort:
                     self.assertEqual(body[effort], {'effort': 'low'} if pid == 'anthropic' else 'low')
                 else:
@@ -298,6 +310,7 @@ class Failures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, keys('deepseek', 'openai'), Fake(reply) as fake:
             r = run(folder, 'deepseek', 'openai')[0]
             out = r.synth('TASK', validate)
+            self.assertEqual((r.folder / 'draft.txt').read_text(), '{"fixed": 1}')
         return out, [pid_of(x[0]) for x in fake.seen], r
 
     def test_a_rejected_answer_gets_one_repair_then_the_next_provider(self):
@@ -314,6 +327,60 @@ class Failures(unittest.TestCase):
         limit = (429, {}, {'retry-after': '0.05'})
         out, asked, _ = self.write({'deepseek': [limit], 'openai': [limit, '{"fixed": 1}']})
         self.assertEqual((out, asked), ({'fixed': 1}, ['deepseek', 'openai', 'openai']))
+
+    def test_an_overloaded_provider_is_asked_again_only_when_it_is_the_last(self):
+        busy = (503, {}, {})
+        with patch.object(d, 'OVERLOAD_WAITS', (0.01, 0.01)):
+            out, asked, _ = self.write({'deepseek': [busy], 'openai': [busy, busy, '{"fixed": 1}']})
+            self.assertEqual((out, asked), ({'fixed': 1}, ['deepseek', 'openai', 'openai', 'openai']))
+            with self.assertRaisesRegex(d.EngineError, 'overloaded'):
+                self.write({'deepseek': [busy], 'openai': [busy] * 3})
+
+    def silent(self, *pids, **job):
+        """Gemini says nothing to its first request. Returns the run, who was asked, and its error."""
+        asked = []
+
+        def reply(host, path, body):
+            asked.append(pid_of(host))
+            if asked == ['gemini'] or job.get('always') and asked[-1] == 'gemini':
+                time.sleep(1)
+                return None
+            return 200, said(pid_of(host), '{"fixed": 1}'), {}
+
+        error = None
+        with tempfile.TemporaryDirectory() as folder, keys(*pids), patch.object(providers, 'QUIET_SECONDS', 0.3):
+            with Fake(reply):
+                r = run(folder, *pids, **job)[0]
+                try:
+                    r.synth('TASK', lambda doc, packet: doc)
+                except d.EngineError as exc:
+                    error = str(exc)
+        return r, asked, error
+
+    def test_a_request_that_goes_silent_is_asked_once_more_within_the_approved_calls(self):
+        r, asked, error = self.silent('gemini')
+        self.assertEqual((asked, error, r.calls), (['gemini', 'gemini'], None, 2))
+        self.assertEqual([x['state'] for x in r.routes], ['failed', 'completed'])
+        self.assertIn('sent nothing', r.routes[0]['reason'])
+        # Another provider takes over instead, and neither a second silence nor a spent allowance is asked again.
+        self.assertEqual(self.silent('gemini', 'openai')[1], ['gemini', 'openai'])
+        for job, calls in (({'always': True}, 2), ({'call_cap': 1}, 1)):
+            r, asked, error = self.silent('gemini', **job)
+            self.assertEqual(asked, ['gemini'] * calls)
+            self.assertIn('sent nothing', error)
+
+    def test_a_stream_that_keeps_talking_outlasts_the_quiet_limit_and_a_broken_one_is_not_resent(self):
+        word = 'data: {"choices":[{"delta":{"content":"a"}}]}\n\n'
+        end = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1}}\n\n'
+        send = lambda: providers.send('gemini', MODELS['gemini'], 'S', 'P', 900, 'low', 5, lambda: False)
+        with keys('gemini'), patch.object(providers, 'QUIET_SECONDS', 0.6):
+            with Provider(*[word, 0.3] * 4, end):
+                out = send()
+            self.assertEqual((out['text'], out['finish'], out['usage']), ('aaaa', 'stop', {'input_tokens': 1}))
+            for script, words in (((word, 3), 'sent nothing.*not sent again'), ((word,), 'ended before')):
+                with Provider(*script), self.assertRaisesRegex(d.EngineError, words) as caught:
+                    send()
+                self.assertNotIsInstance(caught.exception, providers.Silent)
 
     def test_pacing_is_kept_for_each_provider(self):
         with tempfile.TemporaryDirectory() as folder, keys('groq', 'deepseek'), patch.object(d, 'WINDOW', 0.4):
@@ -498,14 +565,72 @@ class Settings(unittest.TestCase):
 
     def test_a_bad_key_is_explained_in_plain_words(self):
         for status, words in ((401, 'rejected'), (400, 'refused'), (402, 'no credit'), (500, 'could not be reached')):
-            with keys('gemini'), Fake(lambda *a: (status, {'error': 'secret detail'}, {})):
-                out = providers.check_key('gemini')
+            with keys('groq'), Fake(lambda *a: (status, {'error': 'secret detail'}, {})):
+                out = providers.check_key('groq')
             self.assertFalse(out['ok'])
             self.assertIn(words, out['reason'])
             self.assertNotIn('secret', json.dumps(out))
         with keys(), Fake(ok) as fake:
             self.assertIn('No key', providers.check_key('groq')['reason'])
         self.assertEqual(fake.seen, [])
+
+
+class Google(unittest.TestCase):
+    """Google says why it refused a key. We answer in our own words, and repeat neither its words nor the key."""
+
+    CASES = (
+        (400, 'Please pass a valid API key', '', 'not valid'),
+        (400, 'Invalid Auth key.', '', 'not valid'),
+        (400, 'x', 'API_KEY_INVALID', 'not valid'),
+        (401, 'x', '', 'can take a minute'),
+        (402, 'x', '', 'prepaid credit'),
+        (403, 'x', 'API_KEY_ANDROID_APP_BLOCKED', 'Android app'),
+        (403, 'x', 'API_KEY_SERVICE_BLOCKED', 'other services'),
+        (403, 'x', 'API_KEY_HTTP_REFERRER_BLOCKED', 'website'),
+        (403, 'x', 'SERVICE_DISABLED', 'API is off'),
+        (403, 'FREE_TIER_VERIFICATION_REQUIRED', '', 'Verify a phone'),
+        (403, 'Your API key was reported as leaked.', '', 'leaked'),
+        (403, 'This API method requires billing to be enabled.', '', 'billing problem'),
+        (403, 'Your project has been denied access.', '', 'another project'),
+        (403, 'x', '', 'AIza key'),
+    )
+
+    def fail(self, status, message, reason, listed=False):
+        error = {'code': status, 'message': message + ' PROVIDER-TEXT test-only-gemini', 'status': 'X'}
+        if reason:
+            error['details'] = [{'reason': reason}]
+        value = [{'error': error}] if listed else {'error': error}
+        return lambda *a: (status, value, {})
+
+    def test_each_cause_gets_its_own_sentence(self):
+        for listed in (False, True):
+            for status, message, reason, words in self.CASES:
+                with self.subTest(words, listed=listed), keys('gemini'):
+                    with Fake(self.fail(status, message, reason, listed)):
+                        out = providers.check_key('gemini')
+                        with self.assertRaises(providers.Refused) as caught:
+                            providers.send('gemini', MODELS['gemini'], 'SYS', 'ASK', 900, 'low', 5, lambda: False)
+                    self.assertIs(type(caught.exception), providers.NoCredit if status == 402 else providers.BadKey)
+                    self.assertTrue(caught.exception.lasting)
+                    self.assertEqual(out['reason'], str(caught.exception))
+                    self.assertIn(words, out['reason'])
+                    for leak in ('PROVIDER-TEXT', 'test-only-gemini'):
+                        self.assertNotIn(leak, json.dumps(out))
+
+    def test_an_ordinary_bad_request_is_not_called_a_bad_key(self):
+        with keys('gemini'), Fake(self.fail(400, 'Unknown field.', '')):
+            with self.assertRaises(providers.Refused) as caught:
+                providers.send('gemini', MODELS['gemini'], 'SYS', 'ASK', 900, 'low', 5, lambda: False)
+        self.assertIs(type(caught.exception), providers.Refused)
+
+    def test_an_unreadable_explanation_still_refuses_the_key(self):
+        for value in ('<html>', [], {'error': 'text'}, {'error': {'details': 5}}):
+            with self.subTest(str(value)), keys('gemini'), Fake(lambda *a: (403, value, {})):
+                self.assertIn('Google refused access', providers.check_key('gemini')['reason'])
+
+    def test_no_other_providers_words_are_read(self):
+        with keys('groq'), Fake(self.fail(400, 'Please pass a valid API key', 'API_KEY_INVALID')):
+            self.assertIn('refused the request', providers.check_key('groq')['reason'])
 
 
 class WriteRoom(unittest.TestCase):
@@ -529,6 +654,7 @@ class Credentials(unittest.TestCase):
             'sk-or-v1-0123456789abcdef0123456789abcdef',
             'AIza' + 'Sy' + run_ + 'Zz9Yy8',
             'sk-proj-' + run_,
+            'AQ.' + run_,
         ):
             with self.subTest(text[:6]):
                 self.assertTrue(credentials.found('Acme ' + text))
@@ -539,7 +665,13 @@ class Credentials(unittest.TestCase):
                 self.assertTrue(credentials.found('Compare Acme short-word'), name)
 
     def test_names_are_still_accepted(self):
-        for name in ('SK-II', 'SK-Or Holdings', 'sk-ant-colony-optimisation-research-methods', 'Aizawa Group'):
+        for name in (
+            'SK-II',
+            'SK-Or Holdings',
+            'sk-ant-colony-optimisation-research-methods',
+            'Aizawa Group',
+            'AQ. The',
+        ):
             self.assertFalse(credentials.found(name), name)
 
 

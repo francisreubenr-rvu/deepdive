@@ -3,7 +3,7 @@
 import ast, io, json, pathlib, re, sys, tempfile, unittest, urllib.error, urllib.request, zipfile
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(BASE / 'backend'), str(BASE / 'tests')]
+sys.path[:0] = [str(BASE / 'backend'), str(BASE / 'native'), str(BASE / 'tests')]
 from test_deepdive import Server  # noqa: E402
 
 SOURCE = {
@@ -15,6 +15,10 @@ SOURCE = {
     'observation': 'Acme reported revenue of $12 million in 2025.',
     'observed_at': '2026-12-01',
 }
+RELAYED = (
+    'In the earlier post, he said the then-unnamed data company had no revenue in November 2025 '
+    'and generated $80 million in monthly revenue in September 2026.'
+)
 
 
 class Tools(Server):
@@ -44,12 +48,130 @@ class Tools(Server):
             with self.subTest(path):
                 self.assertTrue(self.get(path))
 
+    def test_the_artwork_is_served_and_bundled_and_nothing_else_is(self):
+        import bundle_resources
+        import server
+
+        for name in server.ART:
+            with urllib.request.urlopen(f'{self.url}/art/{name}.webp', timeout=8) as r:
+                self.assertEqual((r.headers['Content-Type'], r.read()[8:12]), ('image/webp', b'WEBP'))
+            self.assertIn(f'public/art/{name}.webp', bundle_resources.PATHS)
+        public = BASE / 'backend/public'
+        used = set(re.findall(r'/art/([a-z]+)\.webp', (public / 'style.css').read_text()))
+        self.assertEqual(used - set(server.ART), set())
+        self.assertEqual({p.stem for p in (public / 'art').glob('*.webp')}, set(server.ART))
+        for path in ('/art/nothing.webp', '/art/../style.css', '/art/%2e%2e/server.py', '/art/hero.png'):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                self.get(path)
+            self.assertEqual(caught.exception.code, 404, path)
+
     def test_guesstimate_opens_on_a_saved_report(self):
         body = {'topic': 'Acme', 'subject': 'Acme', 'settings': {'share_pct': 25}, 'records': [SOURCE]}
         body['report_context'] = {'schema_version': 1, 'subject': 'Acme'}
         r = self.api('/api/guesstimate/run', body)
         self.assertEqual((r['scenario']['unit'], r['scenario']['lab_pool']), ('planning units', 25))
         self.assertEqual([x['id'] for x in r['records']], ['E1'])
+
+    def relayed(self, quote=RELAYED, **claim):
+        """The one-click scale Guesstimate offers for a checked revenue statement, and why others were refused."""
+        row = {'id': 'commercial-0-C1', 'entity_id': 'report-entity-0', 'field': 'revenue', 'source_ids': ['E1']}
+        row |= {'status': 'source_observation', 'scope': 'Acme company-wide revenue', 'as_of': '2026-12-28'}
+        row |= {'text': 'An investor claimed that Acme generated $80 million in monthly revenue in September 2026.'}
+        row |= {'period': '2026-09', 'period_kind': 'historical_month', 'scope_kind': 'company', 'unit': 'USD/month'}
+        entities = [{'id': 'report-entity-0', 'name': 'Acme'}, {'id': 'report-entity-1', 'name': 'Globex'}]
+        context = {'format': 'ordinary', 'subject': 'Acme', 'as_of': '2026-12-28', 'entities': entities}
+        context['claims'] = [{**row, 'quote': quote, **claim}]
+        source = {**SOURCE, 'published_at': None, 'observation': 'Acme sells data. … ' + (quote or RELAYED)}
+        body = {'topic': 'Acme', 'subject': 'Acme', 'settings': {}, 'records': [source], 'report_context': context}
+        return body, self.api('/api/guesstimate/run', body)['mapping']
+
+    def test_guesstimate_offers_a_checked_revenue_figure_whose_sentence_does_not_name_the_company(self):
+        body, mapping = self.relayed()
+        self.assertEqual(len(mapping['candidates']), 1, mapping['excluded'])
+        found = mapping['candidates'][0]
+        self.assertEqual(
+            (found['low'], found['high'], found['unit'], found['period'], found['eligibility']),
+            (80_000_000, 80_000_000, 'USD/month', '2026-09', 'reviewable'),
+        )
+        self.assertIn('does not name Acme', found['reason'])
+        self.assertEqual(found['preview']['company_pool_range'], [960_000_000, 960_000_000])
+        # It is offered, never applied until the reader accepts it.
+        self.assertIsNone(mapping['applied']['scale_id'])
+        body['mapping_selection'] = {'context_digest': mapping['context_digest'], 'acknowledge_scope': True}
+        body['mapping_selection']['scale_id'] = mapping['recommendation']['scale_id']
+        used = self.api('/api/guesstimate/run', body)
+        self.assertEqual(used['mapping']['applied']['scale_id'], found['id'])
+
+    def test_guesstimate_refuses_a_revenue_figure_the_quotation_does_not_carry(self):
+        refused = {
+            'no quotation': {'quote': None},
+            'not on the page': {'quote': RELAYED, 'swap': 'Acme sells data.'},
+            'another amount': {'quote': RELAYED.replace('$80', '$90')},
+            'the date of the other figure': {'period': '2025-11'},
+            'no month given': {'period': 'unknown'},
+            'no frequency': {'quote': RELAYED.replace('monthly ', '')},
+            'another company': {'quote': RELAYED.replace('the then-unnamed data company', 'Globex')},
+            'a customer of it': {'quote': RELAYED.replace('the then-unnamed data company', "a customer's business")},
+            'a forecast': {'quote': RELAYED.replace('generated', 'was on track to reach')},
+            'a denial': {'quote': RELAYED.replace('generated', 'never generated')},
+            'a product': {'scope_kind': 'product_line'},
+        }
+        for why, change in refused.items():
+            with self.subTest(why):
+                page = change.pop('swap', None)
+                body, mapping = self.relayed(**change)
+                if page:
+                    body['records'][0]['observation'] = page
+                    mapping = self.api('/api/guesstimate/run', body)['mapping']
+                self.assertEqual(mapping['candidates'], [])
+
+    def test_guesstimate_offers_a_reported_lab_count_and_splits_the_revenue_by_it(self):
+        quote = (
+            'Acme has come out of stealth with a bold claim: four of the five frontier AI labs became its customers.'
+        )
+        count = {'field': 'customer_count', 'status': 'company_reported', 'scope': 'Acme lab customers', 'quote': quote}
+        count |= {'text': 'Acme claimed that four of the five frontier AI labs became its customers.', 'unit': 'labs'}
+        count |= {'scope_kind': 'cohort', 'period': 'to 2026-11', 'period_kind': 'point_in_time'}
+        body, _ = self.relayed()
+        first = body['report_context']['claims'][0]
+        body['records'][0]['observation'] += ' … ' + quote
+
+        def offered(**change):
+            row = {**first, **count, 'id': 'commercial-0-C2', 'statement_at': '2026-11-20', **change}
+            body['report_context']['claims'] = [first, row]
+            return self.api('/api/guesstimate/run', body)['mapping']
+
+        mapping = offered()
+        found = [c for c in mapping['candidates'] if c['kind'] == 'cohort']
+        self.assertEqual([(c['low'], c['period'], c['eligibility']) for c in found], [(4, '2026-11-20', 'reviewable')])
+        pick = {'context_digest': mapping['context_digest'], 'acknowledge_scope': True, 'align_periods': True}
+        pick |= mapping['recommendation']
+        scenario = self.api('/api/guesstimate/run', {**body, 'mapping_selection': pick})['scenario']
+        each = {r['share_pct']: r['average_if_n'] for r in scenario['sensitivity']}
+        self.assertEqual(each, {25: 60_000_000, 50: 120_000_000, 75: 180_000_000, 100: 240_000_000})
+        refused = {
+            'another count': {'text': count['text'].replace('four', 'three')},
+            'not on the page': {'quote': quote.replace('bold', 'big')},
+            'no date': {'statement_at': None},
+            'after the report': {'statement_at': '2027-01-01'},
+            'suppliers': {'scope_kind': 'supplier'},
+        }
+        for why, change in refused.items():
+            with self.subTest(why):
+                self.assertEqual([c for c in offered(**change)['candidates'] if c['kind'] == 'cohort'], [])
+
+    def test_guesstimate_uses_a_competitors_own_figure_and_never_the_targets(self):
+        quote = 'Globex generated $40 million in monthly revenue in September 2026.'
+        body, _ = self.relayed()
+        context = body['report_context']
+        row = {**context['claims'][0], 'id': 'commercial-1-C1', 'entity_id': 'report-entity-1', 'quote': quote}
+        context['claims'].append({**row, 'text': quote, 'scope': 'Globex company-wide revenue'})
+        body['records'][0]['observation'] += ' \u2026 ' + quote
+        for subject, amount in (('Acme', 80_000_000), ('Globex', 40_000_000)):
+            with self.subTest(subject):
+                body['subject'] = context['subject'] = subject
+                found = self.api('/api/guesstimate/run', body)['mapping']['candidates']
+                self.assertEqual([c['low'] for c in found], [amount])
 
     def test_a_report_exports_in_every_format(self):
         run = '/api/runs/' + self.report['id']
@@ -140,7 +262,10 @@ class Shipped(unittest.TestCase):
             self.assertNotIn(gone, seen)
 
     def test_no_name_from_earlier_research_is_shipped(self):
-        for path in [*(BASE / 'backend').rglob('*.py'), *(BASE / 'backend/public').iterdir()]:
+        for path in [
+            *(BASE / 'backend').rglob('*.py'),
+            *(p for p in (BASE / 'backend/public').iterdir() if p.is_file()),
+        ]:
             self.assertIsNone(re.search(r'(?i)\b(?:mirra|deccan|mercor)\b', path.read_text()), path.name)
 
     def test_a_background_policy_saved_by_an_older_build_still_works(self):
