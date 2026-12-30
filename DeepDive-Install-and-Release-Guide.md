@@ -41,15 +41,17 @@ Every company and specialist report opens with 3D charts drawn from its own reco
 Retains competitor, technical, lead-magnet and market-sizing report templates, source-linked factual dossiers, evidence review, manual public source retrieval, intelligence, versioned playbooks, charts, Guesstimate separation and native report export. Batch inference, previous paid DeepSeek synthesis, and pre-existing personal research examples are intentionally not available in this first standalone variant; they have not been silently routed through another paid provider. Research Director is hidden: it read facts by matching sentence patterns and missed most ordinary sentences. `SHOW_DIRECTOR` in `backend/workbench.py` brings it back, and saved investigations are kept. The underlying research and financial observations still need human verification.
 
 ## Verification receipt
-Version 4.1.0. Disk image built on 30 December 2026 from commit a3d94b2.
+Version 4.1.0. Disk image built on 30 December 2026 from commit 36cfd18.
 
 | Check | Result |
 |---|---|
-| SHA-256 of DeepDive.dmg | `0a18c372ce06ed8f5bfc11ee5645192df38028857f31ed742a70770b64e72ae3` |
+| SHA-256 of DeepDive.dmg | `27fb4756c625e1f174620ba05ab15e04886081e9796d3f1d46b119a4b63fc79d` |
 | Disk image and app signature | Valid. Signed with an Apple Development certificate, not notarized, so macOS asks for approval on first opening |
 | Packaged engine in an empty home folder | Starts with no keys, no earlier reports and only the DeepDive engine |
 | Installed app | Opens; three saved reports show their charts and the export button |
 | PDF writer in the app | Wrote a company report with Guesstimate (38 pages), and technical and market size test reports |
+| First launch | No keys, a made-up key and no internet each show what is wrong and what to do next |
+| Personal data | No keys, reports or home folder paths in the image. The signature carries the Apple ID email of its certificate |
 | Link clicks and window test (`--smoke`) | Not passed on this build: the screen was locked, so clicks did not arrive |
 | Live report | Gemini with Tavily, on an earlier build the same day. The charts and the reading of amounts from sentences were checked on a copy of that report, not in a new run |
 
