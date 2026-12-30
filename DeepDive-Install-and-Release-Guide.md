@@ -52,7 +52,8 @@ Version 4.1.0. Disk image built on 30 December 2026 from commit 36cfd18.
 | PDF writer in the app | Wrote a company report with Guesstimate (38 pages), and technical and market size test reports |
 | First launch | No keys, a made-up key and no internet each show what is wrong and what to do next |
 | Personal data | No keys, reports or home folder paths in the image. The signature carries the Apple ID email of its certificate |
-| Link clicks and window test (`--smoke`) | Not passed on this build: the screen was locked, so clicks did not arrive |
+| Link clicks, Settings and window test (`--smoke`) | Pass on a signed test build from the same code, with the screen unlocked: source links, and saving, replacing and removing test keys |
+| Export as PDF | The button in the installed app opens the save window and wrote a 33-page report with its charts |
 | Live report | Gemini with Tavily, on an earlier build the same day. The charts and the reading of amounts from sentences were checked on a copy of that report, not in a new run |
 
 ## Provider references
