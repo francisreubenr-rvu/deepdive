@@ -133,6 +133,38 @@ class Tools(Server):
                     mapping = self.api('/api/guesstimate/run', body)['mapping']
                 self.assertEqual(mapping['candidates'], [])
 
+    def test_guesstimate_reads_a_reported_month_beside_a_forecast_and_drops_the_forecast(self):
+        """A live report's only revenue was one sentence: a booked month, then a forecast of the yearly pace."""
+        quote = (
+            'In that post , he wrote that the company had no revenue in November 2025, booked $80 million of '
+            '“in month revenue” in September 2026 and would hit $1 billion annualized within 11 months of starting.'
+        )
+
+        def offered(q, **change):
+            return self.relayed(quote=q, text=f'Reported about Acme: “{q}”', **change)[1]['candidates']
+
+        found = offered(quote)
+        self.assertEqual(
+            [(c['low'], c['high'], c['unit'], c['period'], c['eligibility']) for c in found],
+            [(80_000_000, 80_000_000, 'USD/month', '2026-09', 'reviewable')],
+        )
+        self.assertIn('forecast in the same sentence is not used', found[0]['reason'])
+        tail = ' and would hit $1 billion annualized within 11 months of starting'
+        refused = {
+            'the forecast amount': quote.replace('booked $80 million', 'booked data'),
+            'a forecast month': quote.replace('booked', 'could book'),
+            'a condition': quote.replace(tail, tail + ' if funding closed'),
+            'a later figure': quote.replace(tail, tail + ', from $70 million in August 2026'),
+            'a doubt about the month': quote.replace(tail, ' and would restate that figure'),
+            'a denial in the forecast': quote.replace(tail, tail + ' but that was never booked'),
+            'bookings': quote.replace('“in month revenue”', 'bookings'),
+        }
+        for why, q in refused.items():
+            with self.subTest(why):
+                self.assertNotEqual(q, quote)
+                self.assertEqual(offered(q), [])
+        self.assertEqual(offered(quote, unit='USD/year', period_kind='annualized_pace'), [])
+
     def test_guesstimate_offers_a_reported_lab_count_and_splits_the_revenue_by_it(self):
         quote = (
             'Acme has come out of stealth with a bold claim: four of the five frontier AI labs became its customers.'
