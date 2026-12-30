@@ -1,53 +1,96 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="112" alt="DeepDive app icon">
+
 # DeepDive
 
-A native macOS public-research workbench derived from Fieldwork. You bring your own AI provider key: Groq, DeepSeek, OpenAI, Anthropic, Gemini or OpenRouter. Any one is enough. With several, a run uses them in the order you set and moves to the next when one cannot continue. Searches go to Tavily when you have a key for it, otherwise to the web search of a DeepSeek, OpenRouter, OpenAI or Anthropic key; without either, only the official website and the pages you list are read, and the report says so. Every fact in a report has to quote a page the run opened; code compares the quotation with that page and withholds the fact if it does not match. This compares text, so it shows where a fact comes from, not that the source is right. Free OpenCode models are optional and off by default, in an isolated process that accepts only models whose live catalog prices are zero. The research brief chatbox allows focused instructions, and dossiers preserve factual findings separately from hypothetical Guesstimate scenarios.
+**Company and market research on your Mac, with every fact tied to a quote from its source.**
 
-## Getting started
+[Install](#install) · [Get your keys](#get-your-keys) · [What you get](#what-you-get) · [Privacy](#privacy) · [For developers](#for-developers)
 
-The 4.1 disk image is for Apple Silicon, macOS 13 or later. It includes CPython and OpenCode and requires neither Codex nor a ChatGPT account. The local build was Apple Development signed and **not notarized**; a fresh build's signing status depends on available signing identity. See [installation instructions and release verification](DeepDive-Install-and-Release-Guide.md).
+<img src="docs/images/research.webp" width="860" alt="The DeepDive research screen: choose company, lead magnets, market size or technical research, name the subject, and approve the run">
 
-In the app, paste a key for at least one provider in Settings, and a Tavily key if you want Tavily search. Each key is stored separately in Keychain; keys saved by earlier versions keep working. A Gemini key comes from [Google AI Studio](https://aistudio.google.com/apikey); new keys begin `AQ.`, and an older `AIza` key works only when restricted to the Gemini API. Keys limited to an Android app or a website, as made for Android or Firebase projects, are refused. Set the order, the models and the free-model switch in Workspace, Providers, where each key can be tested with a request that spends no tokens. Review the limits and the provider names in the consent line before starting research. A run may make up to 12 AI calls by default (1 to 20). Providers and Tavily may charge; call limits are not dollar limits. Some free OpenCode models may keep what you type and use it to improve the model, so do not enter anything confidential while they are on; [OpenCode lists what each one does](https://opencode.ai/docs/zen). Two setups have been tested live, each with a full competitor report: DeepSeek with only its own key, and Gemini with Tavily. The other providers have been tested only against local stand-ins built from their documentation.
+</div>
 
-## Build from source
+Name a company or a topic. DeepDive searches the web, opens the pages it finds, and writes a report from what those pages say. You bring your own AI key, and you approve the limits before each run.
 
-Requires macOS with Xcode Command Line Tools and build Python (3.14+ or a compatible Python with `zstd` available). No API keys are needed to build. `--fetch-runtime` downloads the pinned CPython and OpenCode v2.5.1 release archives and checks their size and SHA-256; nothing else downloads anything. The build packages a fixed list of resources, excluding user data.
+## What you get
+
+### Reports that open with the picture
+
+3D charts show what is known, what is estimated and what is missing. Every chart has a table of its exact values.
+
+<img src="docs/images/report.webp" width="860" alt="A report on Linear, opening with a 3D chart of which facts were found for six companies">
+
+### Facts you can trace
+
+Each fact quotes a page the run opened. DeepDive compares the quote with that page and withholds the fact if they do not match.
+
+<img src="docs/images/evidence.webp" width="860" alt="Facts about Linear, each with the highlighted quote and a link to its source page">
+
+This shows where a fact comes from, not that the source is right. Open the source before you rely on something important.
+
+### Four kinds of research
+
+| Type | What the report covers |
+|---|---|
+| **Company** | The company, its competitors, reported money figures, keywords and themes |
+| **Lead magnets** | Ideas for useful free content that attracts the right people |
+| **Market size** | Ranges for the market, with the assumptions behind them |
+| **Technical** | How something is built, its limits, security and running costs |
+
+### Ready to share
+
+- **Export as PDF**, or as a presentation, Markdown or JSON.
+- **Guesstimate mode** models what the evidence leaves open, such as a likely contract size. It stays separate, so the report itself never changes.
+
+## Install
+
+You need a Mac with an Apple chip (M1 or later) and macOS 13 or later.
+
+1. Open `DeepDive.dmg` and drag **DeepDive** onto **Applications**. The disk image also holds **Start here.html**, a step-by-step setup guide.
+2. Open DeepDive. The first time, macOS says it cannot check the app, because this build is not notarized by Apple. Click **Done**.
+3. Open **System Settings**, then **Privacy & Security**, and click **Open Anyway** next to DeepDive.
+
+Do this only if the file came straight from someone you know. If macOS says the app contains malware, stop. A work Mac may not allow it.
+
+## Get your keys
+
+One AI key is enough to start. The free route is Gemini to write and Tavily to search:
+
+1. Get a Gemini key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+2. Get a Tavily key at [app.tavily.com](https://app.tavily.com).
+3. In DeepDive, open **Settings**, add both keys, then click **Reopen DeepDive now**.
+
+| Provider | Searches the web itself | Full report tried live |
+|---|---|---|
+| [Gemini](https://aistudio.google.com/apikey) | No, add a Tavily key | Yes, with Tavily |
+| [DeepSeek](https://platform.deepseek.com/api_keys) | Yes | Yes |
+| [Groq](https://console.groq.com/keys) | No, add a Tavily key | Not yet |
+| [OpenAI](https://platform.openai.com/api-keys) | Yes | Not yet |
+| [Anthropic](https://platform.claude.com/settings/keys) | Yes | Not yet |
+| [OpenRouter](https://openrouter.ai/settings/keys) | Yes | Not yet |
+
+With several keys, DeepDive uses them in the order you set and moves to the next when one cannot continue.
+
+## Privacy
+
+- **Keys** stay in your Mac's Keychain. Each is sent only to the service it belongs to.
+- **Reports** are stored on your Mac.
+- **What is sent:** your research brief and excerpts from public pages go to the providers named on the approval line. Do not enter anything confidential. On Gemini's free plan, Google may use what is sent to improve its products.
+- **Cost:** a run makes up to 12 AI calls and 8 web searches unless you change the limits. These limit requests, not money, so set a spending limit with each paid provider.
+
+## For developers
+
+| Read | For |
+|---|---|
+| [Developing DeepDive](docs/development.md) | Building, testing, signing and notarizing |
+| [Install and release guide](DeepDive-Install-and-Release-Guide.md) | How routing, search and limits work, and the checks on the current build |
+| [Design system](DESIGN.md) | Colors, type, layout and charts |
+| [Third-party notices](THIRD-PARTY-NOTICES.md) | Bundled software and its licenses |
 
 ```sh
 ./build_native.sh --fetch-runtime
 ./build_native.sh release
-```
-
-The resulting app and disk image are in the ignored `build/` directory. OpenCode is always bundled and keeps the signature of its publisher. The local release path does not notarize or publish the image.
-
-Other modes: `--smoke` builds a throwaway app and tests its window, links, Settings and shutdown; `--check-backend` tests the packaged backend; `--app-only` skips the disk image.
-
-### Public distribution
-
-This needs a paid Apple Developer account with a Developer ID Application certificate in your keychain.
-
-```sh
-./build_native.sh --distribution          # audits the sources, signs with Developer ID, uploads nothing
-./build_native.sh --notarization-check    # says what is missing, or how to submit
-xcrun notarytool submit build/DeepDive.dmg --keychain-profile YOUR_PROFILE --wait
-xcrun stapler staple build/DeepDive.dmg
-./build_native.sh --notarization-check    # exits 0 once the image is notarized and stapled
-```
-
-`xcrun notarytool store-credentials YOUR_PROFILE` creates the profile once. Submitting uploads the image to Apple, so no script here does it.
-
-## Tests
-
-```sh
 python3 -m unittest discover -s tests
-python3 backend/skill/scripts/validate_dossier.py --self-test
 ```
-
-They need no keys, no network and no Mac, and spend no credits: sources, providers and Apple's tools are stand-ins. `test_deepdive.py` runs the real local server from request to report; the others cover the fact check, the page reader, the two search rounds, each provider's request and answer shape, routing after failures, pacing, sectioned reports and repairs, exports and the tools around a report, and the build scripts. `node tests/ui.mjs` checks the claim-check form and how an older run is shown. Building, signing and notarizing still have to be checked on a Mac.
-
-GitHub runs all of this on every pull request, together with the formatting checks (`ruff format`, `ruff check` and `prettier`, settings in the repository). When the native code changes, a Mac there also checks that the app compiles. It does not build, sign or open it.
-
-The previous browser walkthrough was run against the local synthetic fixture server. Its test source is in `qa/ui.mjs`. Install Playwright in this checkout (and Chromium via `npx playwright install chromium`), start the fixture server in an isolated local directory using synthetic keys, and set `DD_ORIGIN` to its printed loopback address before invoking `node qa/ui.mjs`. It makes no provider requests.
-
-## Repository boundaries
-
-No installed application, private Keychain material, original Fieldwork research, real reports, downloaded runtimes, or generated QA outputs are versioned. Upstream runtime licenses are included by the native packaging process. [Third-party notices](THIRD-PARTY-NOTICES.md).
