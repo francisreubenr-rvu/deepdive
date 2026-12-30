@@ -41,20 +41,21 @@ Every company and specialist report opens with 3D charts drawn from its own reco
 Retains competitor, technical, lead-magnet and market-sizing report templates, source-linked factual dossiers, evidence review, manual public source retrieval, intelligence, versioned playbooks, charts, Guesstimate separation and native report export. Batch inference, previous paid DeepSeek synthesis, and pre-existing personal research examples are intentionally not available in this first standalone variant; they have not been silently routed through another paid provider. Research Director is hidden: it read facts by matching sentence patterns and missed most ordinary sentences. `SHOW_DIRECTOR` in `backend/workbench.py` brings it back, and saved investigations are kept. The underlying research and financial observations still need human verification.
 
 ## Verification receipt
-Version 4.1.0. Disk image built on 30 December 2026 from commit 36cfd18.
+Version 4.1.1. Disk image built on 30 December 2026 from commit b5f26e7. It differs from 4.1.0 only in how Guesstimate reads a reported month that shares a sentence with a forecast. Rows marked 4.1.0 were not repeated.
 
 | Check | Result |
 |---|---|
-| SHA-256 of DeepDive.dmg | `27fb4756c625e1f174620ba05ab15e04886081e9796d3f1d46b119a4b63fc79d` |
+| SHA-256 of DeepDive.dmg | `28fe0a4003f2e00579b1956aeb3f2753c1994a76034ed8bf95203d88284d45f1` |
 | Disk image and app signature | Valid. Signed with an Apple Development certificate, not notarized, so macOS asks for approval on first opening |
 | Packaged engine in an empty home folder | Starts with no keys, no earlier reports and only the DeepDive engine |
-| Installed app | Opens; three saved reports show their charts and the export button |
-| PDF writer in the app | Wrote a company report with Guesstimate (38 pages), and technical and market size test reports |
-| First launch | No keys, a made-up key and no internet each show what is wrong and what to do next |
+| Installed app (4.1.0) | Opens; three saved reports show their charts and the export button |
+| PDF writer in the app (4.1.0) | Wrote a company report with Guesstimate (38 pages), and technical and market size test reports |
+| First launch (4.1.0) | No keys, a made-up key and no internet each show what is wrong and what to do next |
 | Personal data | No keys, reports or home folder paths in the image. The signature carries the Apple ID email of its certificate |
 | Link clicks, Settings and window test (`--smoke`) | Pass on a signed test build from the same code, with the screen unlocked: source links, and saving, replacing and removing test keys |
-| Export as PDF | The button in the installed app opens the save window and wrote a 33-page report with its charts |
-| Live report | Gemini with Tavily, on an earlier build the same day. The charts and the reading of amounts from sentences were checked on a copy of that report, not in a new run |
+| Export as PDF (4.1.0) | The button in the installed app opens the save window and wrote a 33-page report with its charts |
+| Live report (4.1.0) | Gemini with Tavily wrote a full company report in three AI calls and six searches. All 13 quotations match the saved pages |
+| Guesstimate on that report | The engine in this image offers the reported month and the lab count, and works out a range for each lab |
 
 ## Provider references
 - OpenCode model list and price metadata: https://opencode.ai/docs/console/api/models/

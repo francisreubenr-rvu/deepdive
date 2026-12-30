@@ -43,7 +43,10 @@ SCALE = {
     "bn": 10**9,
     "billion": 10**9,
 }
-MONTH = re.compile(r"(?:\bper month\b|\ba month\b|\beach month\b|/\s*(?:mo(?:nth)?)(?![a-z])|\bmonthly\b)", re.I)
+MONTH = re.compile(
+    r"(?:\bper month\b|\ba month\b|\beach month\b|/\s*(?:mo(?:nth)?)(?![a-z])|\bmonthly\b|\bin[- ]month (?:revenue|sales)\b)",
+    re.I,
+)
 YEAR = re.compile(
     r"(?:\bannual(?:ized|ised|ly| recurring)?\b|\bper year\b|/\s*(?:yr|year)(?![a-z])|\byearly\b|\bARR\b)", re.I
 )
@@ -182,6 +185,26 @@ def amounts(t):
         else:
             out.append((number(a), number(b)))
     return out
+
+
+FORECAST = re.compile(
+    r",?\s+and\s+(?:would|could|will)\s+(?:hit|reach|pass|cross|exceed|top)\s+"
+    + MONEY.pattern
+    + r"(?P<rest>(?:[^.;?!\n]|\.(?=\d))*)",
+    re.I,
+)
+DOUBT = re.compile(
+    r"\b(?:but|however|although|though|if|unless|once|except|not|never|no|den(?:y|ies|ied)|restate[sd]?)\b", re.I
+)
+
+
+def without_forecast(t):
+    """The text without a forecast joined to the end of a sentence, so the figure reported before it can be read."""
+
+    def cut(z):
+        return z[0] if MONEY.search(z["rest"]) or DOUBT.search(z["rest"]) or CORRECTION.search(z["rest"]) else ""
+
+    return FORECAST.sub(cut, t)
 
 
 def freq(t):
@@ -433,6 +456,7 @@ def analyze(subject, topic, ctx, src, pack, months, skipped=None):
         if (row.get("as_of") and not claimdate) or (claimdate and claimdate[1] > cut[1]):
             issue(cid, "Claim dates do not fit the report cutoff.")
             continue
+        t = without_forecast(t)
         if BAD.search(t) or CORRECTION.search(t) or "?" in t:
             issue(cid, "Negated, proposed, speculative or incompatible metric wording.")
             continue
@@ -791,6 +815,8 @@ def analyze(subject, topic, ctx, src, pack, months, skipped=None):
                     if iscount
                     else "The report matched this quotation, amount and month to the captured page. It is reported, not audited."
                 )
+                if without_forecast(q) != q:
+                    why += " The forecast in the same sentence is not used."
                 if not named(subject, q):
                     why += f" The quoted sentence does not name {subject}; the report ties it to {subject} from the rest of the page. Open the source before using it."
                 add(
@@ -1036,9 +1062,10 @@ def _quote_of(subject, row, observation, entities):
         return None
     if " ".join(q.split()) not in " ".join(observation.split()) or "?" in q:
         return None
+    q = without_forecast(q)
     if BAD.search(q) or CORRECTION.search(q) or TRAJECTORY.search(q) or not financial_owner_ok(q, ""):
         return None
-    return None if any(name(x) != name(subject) and named(x, q) for x in entities.values()) else q
+    return None if any(name(x) != name(subject) and named(x, row["quote"]) for x in entities.values()) else q
 
 
 def _checked_quote_count(subject, row, observation, value, unit, entities):
