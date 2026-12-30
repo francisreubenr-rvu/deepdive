@@ -47,6 +47,14 @@ class Tools(Server):
         for path in sorted(paths - posts):
             with self.subTest(path):
                 self.assertTrue(self.get(path))
+        import bundle_resources
+
+        scripts = re.findall(r'src="/([\w-]+[.]js)"', (BASE / 'backend/public/index.html').read_text())
+        self.assertIn('charts3d.js', scripts)
+        for name in scripts:
+            with self.subTest(name):
+                self.assertTrue(self.get('/' + name))
+                self.assertIn('public/' + name, bundle_resources.PATHS)
 
     def test_the_artwork_is_served_and_bundled_and_nothing_else_is(self):
         import bundle_resources

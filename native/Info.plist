@@ -7,7 +7,7 @@
 <key>CFBundleExecutable</key><string>DeepDive</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>DeepDive.icns</string>
-<key>CFBundleShortVersionString</key><string>4.0.0</string>
+<key>CFBundleShortVersionString</key><string>4.1.0</string>
 <key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>DeepDiveBundledRuntime</key><true/>

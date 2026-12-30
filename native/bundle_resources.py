@@ -25,6 +25,7 @@ PATHS = [
     'chart_workbook.py',
     'public/guesstimate.js',
     'public/guesstimate-print.js',
+    'public/charts3d.js',
     'strategy.py',
     'retrieval.py',
     'snapshots.py',

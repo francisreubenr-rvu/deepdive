@@ -54,6 +54,24 @@ Stacks: `ui-serif, 'New York', Charter, Georgia, serif` and `'Avenir Next', Aven
 
 Made by `scripts/make_art.py` in this repository, from noise and layered sheets, so it is ours and can be regenerated. Shipped as WebP in `backend/public/art`, under 700 KB in total. Always decorative (empty alt or a CSS background). Nothing in it may look like a chart or a fact. The PDF and print views leave it out.
 
+## 3D charts
+
+Every report opens with "At a glance": isometric SVG drawn by `backend/public/charts3d.js`, with no library, animation or WebGL, so it prints sharp.
+
+| Chart | Report | Drawn only when |
+|---|---|---|
+| What is known about each company | Company | A fact is matched or estimated |
+| Money figures, as reported | Company | An observation has a US dollar amount |
+| Where competitors overlap | Company | A competitor has a fit score |
+| What each section rests on | Technical, lead magnets, market size, verification | A section has rows |
+| Market size ranges | Market size | A row has a low, a high and a unit |
+| Amount per buyer (terrain) | Guesstimate only | The scenario has a budget in US dollars |
+
+- Only the report's records are drawn. A missing value is an empty tile or no chart, never a zero bar. The terrain is the one continuous surface and says it is arithmetic.
+- Height is proportional. Amounts more than 50 times apart use a log scale, and the caption says so. Different units are never added; market size units each have their own scale.
+- Tones are collage papers in three shades: deep sea for found in a source, ochre for estimated, sea for partial, warm red to sand for the terrain. State also differs by height or dashed outline, so black and white reads.
+- Each chart has direct labels, a title and accessible name, and a closed "Values" table with the exact numbers. Two layouts: wide (also used on paper) and, below 600px, narrow.
+
 ## Layout
 
 Header 60px on paper: wordmark, three sections, Settings as a pill. Content at most 1080px, 32px gutters, 16px on a phone. Spacing 4, 8, 12, 16, 24, 32, 48.

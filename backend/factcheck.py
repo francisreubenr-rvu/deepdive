@@ -15,6 +15,8 @@ import unicodedata
 from decimal import Decimal
 from urllib.parse import urlsplit
 
+import gs_mapping
+
 QUOTE_MIN, QUOTE_MAX = 8, 600
 WITHHELD = "Withheld: "
 URL_FIELDS = ("website", "linkedin")
@@ -557,8 +559,19 @@ def _optional_details(row, as_of):
             row.pop(key, None)
     if "unit" in row and not (isinstance(row["unit"], str) and row["unit"].strip()):
         row.pop("unit")
+    # The writer may give an amount only in words. When a checked statement holds one amount, the charts can use it.
+    if str(row.get("unit")).startswith("USD") and not {"amount_low", "amount_high", "measurement_version"} & set(row):
+        text = str(row.get("text"))
+        valued = _VALUED.findall(text)
+        # "$750 million at a $20 billion valuation" is one amount raised and one valuation.
+        if row.get("field") in ("funding", "valuation") and len(valued) == 1:
+            text = valued[0] if row["field"] == "valuation" else text.replace(valued[0], "")
+        found = gs_mapping.amounts(text)
+        if len(found) == 1:
+            row["amount_low"], row["amount_high"] = found[0]
 
 
+_VALUED = re.compile(r"\bat an? [^.;,]{2,24}? valuation\b", re.I)
 _MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _WRITTEN_DATE = re.compile(
     rf"\b(?:\d{{1,2}} {_MONTH}(?:,? \d{{4}})?|{_MONTH} (?:\d{{1,2}}(?:,? \d{{4}})?|\d{{4}}))\b", re.I

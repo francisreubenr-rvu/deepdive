@@ -699,7 +699,7 @@ function renderSpecial(d, j) {
   );
   if (j.research_brief) header.append(E('h3', 'Requested research brief'), E('p', j.research_brief, 'dd-brief-print'));
   const actions = E('div', null, 'report-actions');
-  actions.append(button('Print / Save PDF', nativePrint, 'primary'));
+  actions.append(exportPDF());
   for (const [name, label] of [
     ['dossier.json', 'Export JSON'],
     ['dossier.md', 'Export Markdown'],
@@ -711,7 +711,7 @@ function renderSpecial(d, j) {
   actions.append(presentationLink(j.id));
   actions.append(button('Back to workspace', () => view('method')));
   header.append(actions);
-  root.append(header, E('p', d.summary || '', 'report-offer'));
+  root.append(header);
   if (typeof gsMount === 'function') {
     const overlay = gsMount({
       topic: d.title || j.company || 'Research report',
@@ -723,7 +723,9 @@ function renderSpecial(d, j) {
     overlay.classList.add('gs-report-context');
     root.append(overlay);
   }
-  root.append(fwSpecialEdition(d));
+  const glance = atAGlance([sectionSteps(d), sizingBlocks(d)]);
+  if (glance) root.append(glance);
+  root.append(E('p', d.summary || '', 'report-offer'), fwSpecialEdition(d));
   if (typeof reportTimeline === 'function') root.append(reportTimeline(d));
   const content = E('article', null, 'report-content specialist-report');
   for (const section of d.sections || []) {

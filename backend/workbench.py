@@ -730,6 +730,8 @@ class Handler(base.Handler):
                 return self.reply(
                     200, (ROOT / 'public/guesstimate-print.js').read_bytes(), 'text/javascript; charset=utf-8'
                 )
+            if p == '/charts3d.js':
+                return self.reply(200, (ROOT / 'public/charts3d.js').read_bytes(), 'text/javascript; charset=utf-8')
             if p == '/guesstimate.js':
                 return self.reply(200, (ROOT / 'public/guesstimate.js').read_bytes(), 'text/javascript; charset=utf-8')
             if p == '/api/runner/preflight':

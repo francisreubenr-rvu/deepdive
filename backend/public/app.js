@@ -627,9 +627,6 @@ function rect(x, y, width, height, cls) {
 function txt(x, y, t, anchor = 'start') {
   return S('text', { x, y, 'font-size': 13, 'text-anchor': anchor, class: 'chart-text' }, String(t));
 }
-function poly(points, cls) {
-  return S('polygon', { points: points.map((p) => p.join(',')).join(' '), class: cls });
-}
 // Length is scaled directly to measured counts.
 function chartBar(g, x, y, w, h, cls) {
   if (!Number.isFinite(w) || w <= 0) return;
@@ -667,201 +664,6 @@ function legend(items) {
   for (const [label, cls] of items)
     row.append(append(E('span', null, 'legend-item'), E('span', null, 'swatch ' + cls), E('span', label)));
   return row;
-}
-function coverageChart(d) {
-  const cs = [d.target, ...d.peers],
-    f = figure('Company facts, mapped', 'Eight facts per company, coloured by evidence state. Not financial amounts.');
-  const chart = E('div', null, 'viz-chart'),
-    toggle = E('div', null, 'viz-toggle'),
-    b1 = E('button', 'Dots'),
-    b2 = E('button', 'Stacks');
-  toggle.setAttribute('role', 'group');
-  toggle.setAttribute('aria-label', 'Fact coverage presentation');
-  toggle.append(b1, b2);
-  f.append(
-    toggle,
-    chart,
-    legend([
-      [verifiedLabel(cs), 'verified'],
-      ['Estimated', 'estimated'],
-      ['Unknown', 'unknown'],
-    ]),
-  );
-  function dots() {
-    chart.replaceChildren();
-    const rows = E('div', null, 'dot-chart');
-    for (const c of cs) {
-      const counts = coverCounts(c);
-      const track = E('div', null, 'dot-track');
-      track.setAttribute(
-        'aria-label',
-        c.name +
-          ': ' +
-          counts.verified +
-          ' ' +
-          verifiedLabel([c]).toLowerCase() +
-          ', ' +
-          counts.estimated +
-          ' estimates, ' +
-          counts.unknown +
-          ' unknown facts',
-      );
-      for (const field of fields) {
-        const state = c.facts[field]?.state || 'unknown';
-        const mark = E('span', null, 'dot-cell ' + state);
-        mark.title = field.replaceAll('_', ' ') + ': ' + factState(c.facts[field]);
-        track.append(mark);
-      }
-      rows.append(
-        append(
-          E('div', null, 'dot-row'),
-          E('strong', c.name),
-          track,
-          E('span', counts.verified + counts.estimated + '/8', 'dot-value'),
-        ),
-      );
-    }
-    chart.append(rows);
-  }
-  function stacks() {
-    chart.replaceChildren();
-    const w = Math.max(330, cs.length * 62 + 20),
-      g = svg(
-        w,
-        182,
-        'Stacked evidence fields, ' +
-          cs
-            .map((c) => {
-              const n = coverCounts(c);
-              return (
-                c.name +
-                ' ' +
-                n.verified +
-                ' ' +
-                verifiedLabel([c]).toLowerCase() +
-                ', ' +
-                n.estimated +
-                ' estimated, ' +
-                n.unknown +
-                ' unknown'
-              );
-            })
-            .join('; '),
-      );
-    const fill = { verified: 'mark-solid', estimated: 'mark-part', unknown: 'mark-open' };
-    cs.forEach((c, i) => {
-      const n = coverCounts(c),
-        x = ((i + 0.5) * (w - 20)) / cs.length + 10 - 15,
-        stack = [
-          ...Array(n.unknown).fill('unknown'),
-          ...Array(n.estimated).fill('estimated'),
-          ...Array(n.verified).fill('verified'),
-        ];
-      let y = 149;
-      for (const state of stack) {
-        const mark = rect(x, y - 13, 30, 11, fill[state]);
-        svgTitle(mark, c.name + ': ' + (state === 'verified' ? verifiedLabel([c]) : stateName[state]) + ' fact');
-        g.append(mark);
-        y -= 14;
-      }
-      g.append(txt(x + 15, 25, n.verified + n.estimated + '/8', 'middle'), txt(x + 15, 172, String(i + 1), 'middle'));
-    });
-    chart.append(g);
-    const names = E('div', null, 'chart-legend');
-    cs.forEach((c, i) => names.append(E('span', i + 1 + '. ' + c.name)));
-    chart.append(names);
-  }
-  const show = (mode) => {
-    b1.setAttribute('aria-pressed', String(mode === 'dots'));
-    b2.setAttribute('aria-pressed', String(mode === 'stacks'));
-    mode === 'dots' ? dots() : stacks();
-  };
-  b1.onclick = () => show('dots');
-  b2.onclick = () => show('stacks');
-  show('stacks');
-  f.append(
-    E(
-      'p',
-      'Height is fixed at eight fact positions; coloured layers are the cited or estimated items. An unknown is not zero.',
-      'viz-note',
-    ),
-  );
-  return f;
-}
-function fitChart(d) {
-  const peers = d.peers.filter((p) => p.fit),
-    f = figure('Competitive overlap', 'Buyer, offering and market relevance (0–2). Not market share.');
-  if (!peers.length) {
-    f.append(E('p', 'No competitor has an overlap score.', 'viz-note'));
-    return f;
-  }
-  const sel = E('select');
-  sel.setAttribute('aria-label', 'Select competitor for overlap chart');
-  peers.forEach((p, i) => {
-    const o = E('option', p.name);
-    o.value = i;
-    sel.append(o);
-  });
-  const chart = E('div', null, 'viz-chart');
-  f.append(sel, chart);
-  const keys = ['buyer', 'offering', 'market'],
-    labels = ['Buyer', 'Offering', 'Market'],
-    cx = 170,
-    cy = 110,
-    R = 79;
-  const vertex = (i, r) => [cx + Math.sin((i * 2 * Math.PI) / 3) * R * r, cy - Math.cos((i * 2 * Math.PI) / 3) * R * r];
-  const render = () => {
-    const peer = peers[Number(sel.value) || 0];
-    chart.replaceChildren();
-    const g = svg(
-      340,
-      196,
-      peer.name + ' relevance: ' + keys.map((k) => k + ' ' + peer.fit[k] + ' out of 2').join(', '),
-    );
-    [0.25, 0.5, 0.75, 1].forEach((r) =>
-      g.append(
-        poly(
-          keys.map((_, i) => vertex(i, r)),
-          'chart-grid',
-        ),
-      ),
-    );
-    keys.forEach((k, i) => {
-      const p = vertex(i, 1);
-      g.append(S('line', { x1: cx, y1: cy, x2: p[0], y2: p[1], class: 'chart-grid' }));
-      const q = vertex(i, 1.24);
-      g.append(txt(q[0], q[1] + (i === 0 ? 0 : 13), labels[i], 'middle'));
-    });
-    for (const p of peers) {
-      if (p === peer) continue;
-      g.append(
-        poly(
-          keys.map((k, i) => vertex(i, Number(p.fit[k] || 0) / 2)),
-          'chart-other',
-        ),
-      );
-    }
-    const points = keys.map((k, i) => vertex(i, Number(peer.fit[k] || 0) / 2));
-    g.append(poly(points, 'chart-pick'));
-    points.forEach((p, i) =>
-      g.append(
-        svgTitle(
-          S('circle', { cx: p[0], cy: p[1], r: 4, class: 'mark-solid' }),
-          labels[i] + ': ' + peer.fit[keys[i]] + '/2',
-        ),
-      ),
-    );
-    chart.append(
-      g,
-      E('p', '0–2 per dimension. The selected peer is the solid outline, others are dashed.', 'viz-note'),
-    );
-    const read = E('div', null, 'fit-readout');
-    keys.forEach((k, i) => read.append(append(E('div'), E('strong', peer.fit[k] + '/2'), E('span', labels[i]))));
-    chart.append(read, cites(peer.fit));
-  };
-  sel.onchange = render;
-  render();
-  return f;
 }
 function dateChart(d) {
   const f = figure(
@@ -1206,9 +1008,7 @@ function render(d, id) {
   if (id && current?.id === id && current.research_brief)
     header.append(E('h3', 'Requested research brief'), E('p', current.research_brief, 'dd-brief-print'));
   const actions = E('div', null, 'report-actions');
-  const print = E('button', 'Print / Save PDF', 'primary');
-  print.onclick = () => nativePrint();
-  actions.append(print);
+  actions.append(exportPDF());
   if (id) {
     for (const [f, t] of [
       ['dossier.json', 'Export JSON'],
@@ -1251,8 +1051,10 @@ function render(d, id) {
   layout.append(nav, body);
   root.append(layout);
   const videoIdeas = d.signature_concepts.length > 0,
-    campaignIdeas = d.tofu_themes.length > 0;
+    campaignIdeas = d.tofu_themes.length > 0,
+    glance = atAGlance([evidenceCity(d), reportedMoney(d), overlapBlocks(d)]);
   const sections = [
+    ...(glance ? [['at-a-glance', 'At a glance']] : []),
     ['reading-edition', 'Research brief'],
     ['source-depth', 'Evidence depth'],
     ['editorial-decisions', 'Editorial decisions'],
@@ -1270,6 +1072,7 @@ function render(d, id) {
     a.href = '#' + key;
     nav.append(a);
   }
+  if (glance) body.append(glance);
   fwResearchEdition(d, body);
   if (id) {
     const method = body.querySelector('.fw-method');
@@ -1282,7 +1085,7 @@ function render(d, id) {
       body.querySelector('#reading-edition').after(commercial);
       const ref = E('a', 'Reported commercial context');
       ref.href = '#commercial-context';
-      nav.firstChild.after(ref);
+      nav.children[glance ? 1 : 0].after(ref);
     }
   }
   const posts = d.peers.reduce((a, p) => a + (p.social_posts?.length || 0), 0),
@@ -1291,7 +1094,7 @@ function render(d, id) {
   overview.append(E('p', 'These charts compare the evidence, not company size or revenue.', 'meta'));
   if (typeof reportTimeline === 'function') overview.append(reportTimeline(d));
   const viz = E('div', null, 'viz-grid');
-  append(viz, fitChart(d), posts ? dateChart(d) : null, evidenceChart(d), posts + clips ? publicationBars(d) : null);
+  append(viz, posts ? dateChart(d) : null, evidenceChart(d), posts + clips ? publicationBars(d) : null);
   overview.append(viz);
   // These repeat the evidence bars above, so they start closed.
   const metrics = E('div', null, 'metrics');
@@ -1305,7 +1108,7 @@ function render(d, id) {
   ])
     if (n) metrics.append(append(E('div', null, 'metric'), E('strong', n), E('span', label)));
   const counted = E('details', null, 'fw-disclosure');
-  counted.append(E('summary', 'Counts and fact map'), metrics, coverageChart(d));
+  counted.append(E('summary', 'Counts'), metrics);
   overview.append(counted);
   heading(body, 'Company comparison', 'comparison').append(factsTable([d.target, ...d.peers]));
   const peers = heading(body, 'Competitor audit', 'peers');
@@ -1562,6 +1365,14 @@ window.addEventListener('afterprint', () => {
   priorOpen = [];
 });
 
+// The app's own window handles a click on this button and saves the file. A browser prints instead.
+function exportPDF() {
+  const b = E('button', 'Export as PDF', 'primary');
+  b.type = 'button';
+  b.dataset.deepdiveSavePdf = '';
+  b.onclick = () => nativePrint();
+  return b;
+}
 function nativePrint() {
   if (window.webkit?.messageHandlers?.native) {
     window.webkit.messageHandlers.native.postMessage({ action: 'print' });
@@ -2023,12 +1834,7 @@ function fwSpecialEdition(d) {
   const present = sections.map((s) => ({ s, rows: fwArr(s.rows) })).filter((x) => x.rows.length),
     all = present.flatMap((x) => x.rows);
   const cited = (r) => fwArr(r.source_ids).some((id) => sources.has(id));
-  const observed = (r) => ['observed', 'verified', 'supported'].includes(r.state),
-    labels = [
-      ['Observed with a linked record', 'fw-forest'],
-      ['Other state with a linked record', 'fw-clay'],
-      ['No linked record', 'fw-unresolved'],
-    ];
+  const observed = (r) => ['observed', 'verified', 'supported'].includes(r.state);
   fwNarr(
     root,
     all.length +
@@ -2047,37 +1853,6 @@ function fwSpecialEdition(d) {
     );
     return root;
   }
-  const fig = E('figure', null, 'fw-plate'),
-    cap = E('figcaption');
-  cap.append(
-    E('h3', 'What each section rests on'),
-    E(
-      'p',
-      'Each section is scaled to its own row total. Labels show exact counts; chart lengths compare proportions, not section size.',
-    ),
-  );
-  fig.append(cap, fwLegend('Row evidence categories', labels));
-  const t = [];
-  for (const { s, rows } of present) {
-    const counts = [
-      rows.filter((r) => cited(r) && observed(r)).length,
-      rows.filter((r) => cited(r) && !observed(r)).length,
-      rows.filter((r) => !cited(r)).length,
-    ];
-    fig.append(fwStrip(s.title, counts, labels));
-    t.push([s.title, ...counts, rows.length]);
-  }
-  const det = E('details', null, 'fw-disclosure');
-  det.append(
-    E('summary', 'View exact numbers'),
-    fwTable(
-      ['Section', 'Observed + linked', 'Other + linked', 'Unlinked', 'Total'],
-      t,
-      'Section-level evidence counts',
-    ),
-  );
-  fig.append(det);
-  root.append(fig);
   const reading = fwGroup(root, 'How to use the findings');
   for (const { s, rows } of present) {
     const head = E('h4', s.title);

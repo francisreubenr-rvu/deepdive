@@ -272,6 +272,28 @@ class RestOfTheReport(unittest.TestCase):
             past('2026', '2026-07-14') or past('2026-07', '2026-07-14') or past('2026-07-15', '2026-07-14')
         )
 
+    def test_one_stated_amount_is_kept_as_a_number_for_the_charts(self):
+        for text, bounds in {
+            'Rival crossed $500 million in annualized revenue.': (500_000_000, None),
+            'Rival raised a round at a $20 billion valuation.': (20_000_000_000, 20_000_000_000),
+            'Rival raised $100 million at a $4 billion valuation.': (None, None),
+        }.items():
+            row = {'text': text, 'unit': 'USD'}
+            d.factcheck._optional_details(row, '2026-12-28')
+            self.assertEqual((row.get('amount_low'), row.get('amount_high')), bounds)
+        both = 'Rival raised over $750 million in Series D funding at a $20 billion valuation.'
+        for field, bounds in {
+            'funding': (750_000_000, None),
+            'valuation': (20_000_000_000, 20_000_000_000),
+            'revenue': (None, None),
+        }.items():
+            row = {'text': both, 'unit': 'USD', 'field': field}
+            d.factcheck._optional_details(row, '2026-12-28')
+            self.assertEqual((row.get('amount_low'), row.get('amount_high')), bounds)
+        row = {'text': 'Rival has $5 million.', 'unit': 'labs'}
+        d.factcheck._optional_details(row, '2026-12-28')
+        self.assertNotIn('amount_low', row)
+
     def test_repeated_date_sources_are_merged(self):
         row = {'date_source_ids': ['E1', 'E1', 'E2', None]}
         d.factcheck._optional_details(row, '2026-12-28')
