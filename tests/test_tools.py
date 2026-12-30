@@ -149,7 +149,15 @@ class Tools(Server):
         scenario = self.api('/api/guesstimate/run', {**body, 'mapping_selection': pick})['scenario']
         each = {r['share_pct']: r['average_if_n'] for r in scenario['sensitivity']}
         self.assertEqual(each, {25: 60_000_000, 50: 120_000_000, 75: 180_000_000, 100: 240_000_000})
+        works = 'Acme says four of five frontier AI labs already work with it.'
+        met = works.replace('already work with', 'have met')
+        body['records'][0]['observation'] += f' … {works} … {met}'
+        kept = offered(quote=works, text='Acme states that four of five frontier AI labs already work with it.')
+        found = [c for c in kept['candidates'] if c['kind'] == 'cohort']
+        self.assertEqual([c['low'] for c in found], [4])
+        self.assertIn('does not prove a paid contract', found[0]['reason'])
         refused = {
+            'only talks': {'quote': met},
             'another count': {'text': count['text'].replace('four', 'three')},
             'not on the page': {'quote': quote.replace('bold', 'big')},
             'no date': {'statement_at': None},

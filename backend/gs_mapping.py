@@ -787,7 +787,7 @@ def analyze(subject, topic, ctx, src, pack, months, skipped=None):
                     continue
                 q = row["quote"].strip()
                 why = (
-                    "The report matched this quotation and count to the captured page. The seller or its source says so; no lab confirms it."
+                    "The report matched this quotation and count to the captured page. The seller or its source says so; no lab confirms it, and working with a lab does not prove a paid contract."
                     if iscount
                     else "The report matched this quotation, amount and month to the captured page. It is reported, not audited."
                 )
@@ -1046,7 +1046,7 @@ def _checked_quote_count(subject, row, observation, value, unit, entities):
     q, day = _quote_of(subject, row, observation, entities), row.get("statement_at")
     if not q or row.get("scope_kind") != "cohort" or not date_bounds(day) or counts(q) != [value]:
         return None
-    return day if re.search(r"\b(customers?|clients?|buyers?)\b", q, re.I) else None
+    return day if re.search(r"\b(?:customers?|clients?|buyers?|work(?:s|ed|ing)? with)\b", q, re.I) else None
 
 
 def _checked_quote_period(subject, row, observation, value, unit, entities):

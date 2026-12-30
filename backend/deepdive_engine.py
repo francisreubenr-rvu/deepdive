@@ -1,6 +1,7 @@
 """DeepDive's bounded research orchestration. No Codex, inherited provider login, or paid OpenCode lane."""
 
-import contextlib, http.client
+import contextlib
+import http.client
 import json
 import os
 from pathlib import Path

@@ -89,7 +89,8 @@ PEER_ROWS = (
     'hold "commercial_observations": at most 4 of {"id","field":"revenue"|"revenue_run_rate"|"product_revenue"|'
     '"customer_count","status":"company_reported"|"source_observation","text","quote","scope","source_ids","as_of"}, '
     'plus ' + TYPED + '. '
-    'text names the company, every number in it is in quote, and as_of is the input cutoff. Otherwise leave it out.'
+    'text names the company, every number in it is in quote, and as_of is the input cutoff. Always give scope_kind for '
+    'revenue. Quote only the part of the sentence with that one amount and its date. Otherwise leave it out.'
 )
 TERMS = '"positioning_terms":[3 to 5 of {"term","type":"observed"|"normalized","evidence_ids"}]'
 ROW_KEYS = 'label, detail, state (observed|estimated|hypothesis|unknown), source_ids'
