@@ -654,6 +654,27 @@ def search(pid, model, queries, maximum, seconds, cancel):
     }
 
 
+def refusal(pid, exc):
+    """What went wrong with a provider, and what to do about it, for someone who has never seen an HTTP status."""
+    p = PROVIDERS[pid]
+    # Google's refusals already carry our sentence for the cause.
+    if p['host'] == GOOGLE and isinstance(exc, (BadKey, NoCredit)):
+        return str(exc)
+    if isinstance(exc, BadKey):
+        return p['label'] + ' rejected this key.'
+    if isinstance(exc, NoCredit):
+        return p['label'] + ' says there is no credit left on this account. Add credit there, or use another provider.'
+    if isinstance(exc, RateLimited):
+        return p['label'] + ' is rate limiting this key. Try again later.'
+    if isinstance(exc, Overloaded):
+        return p['label'] + ' is overloaded. Try again later.'
+    if isinstance(exc, UnknownModel):
+        return p['label'] + ' does not offer the chosen model. Pick another in Workspace, Providers.'
+    if isinstance(exc, Refused) and not isinstance(exc, Unreachable):
+        return p['label'] + ' refused the request. Check that the whole key was saved.'
+    return p['label'] + ' could not be reached or did not answer as expected. Check your connection and test again.'
+
+
 def check_key(pid):
     """Check a saved key with a request that spends no tokens. Returns {ok, reason, models}."""
     p = PROVIDERS[pid]
@@ -663,24 +684,8 @@ def check_key(pid):
         if 'check' in p:
             get_json(p['host'], p['check'], headers(pid))
         listed = get_json(p['host'], p['models'], headers(pid))
-    except BadKey as exc:
-        # Google's refusals already carry our sentence for the cause.
-        reason = str(exc) if p['host'] == GOOGLE else p['label'] + ' rejected this key.'
-    except NoCredit as exc:
-        reason = (
-            str(exc)
-            if p['host'] == GOOGLE
-            else p['label']
-            + ' says there is no credit left on this account. Add credit there, or use another provider.'
-        )
-    except RateLimited:
-        reason = p['label'] + ' is rate limiting this key. Try again later.'
-    except Refused:
-        reason = p['label'] + ' refused the request. Check that the whole key was saved.'
-    except EngineError:
-        reason = (
-            p['label'] + ' could not be reached or did not answer as expected. Check your connection and test again.'
-        )
+    except EngineError as exc:
+        reason = refusal(pid, exc)
     else:
         names = [str(m.get('id', '')).removeprefix('models/') for m in _dicts((listed or {}).get('data'))]
         return {'ok': True, 'reason': 'The key works.', 'models': sorted(n for n in names if MODEL_ID.fullmatch(n))}

@@ -342,6 +342,7 @@ function nextStep(j) {
   if (j.state === 'cancelled') return 'Nothing more will be sent. Start another run when you are ready.';
   if (j.state === 'interrupted') return 'Start the run again. DeepDive never restarts one by itself.';
   if (j.state !== 'failed') return '';
+  if (/connection|^Tavily|web search found nothing/i.test(j.detail || '')) return 'Then start the run again.';
   return /key|credit|rate limit|allowance|provider|Settings/i.test(j.detail || '')
     ? 'Test your provider in Workspace, Providers, then start the run again.'
     : 'Start the run again. If it stops the same way, test your provider in Workspace, Providers.';

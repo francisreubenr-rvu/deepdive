@@ -94,6 +94,10 @@ def http_json(host, path, body=None, secret=None, timeout=45):
     if secret:
         headers['Authorization'] = 'Bearer ' + secret
     try:
+        try:
+            conn.connect()
+        except OSError:
+            raise providers.Unreachable(host + ' could not be reached.') from None
         conn.request(
             'GET' if body is None else 'POST',
             path,
@@ -110,6 +114,20 @@ def http_json(host, path, body=None, secret=None, timeout=45):
         raise EngineError(host + ' connection or response failed.') from None
     finally:
         conn.close()
+
+
+def search_problem(exc):
+    """Why Tavily did not search, and what to do about it."""
+    if isinstance(exc, providers.BadKey):
+        return 'Tavily did not accept its key. Copy the whole key into Settings again and reopen DeepDive.'
+    if isinstance(exc, providers.Unreachable):
+        return 'Tavily could not be reached. Check your internet connection.'
+    # Tavily answers 432 or 433 when the plan or the spending limit is used up.
+    if isinstance(exc, providers.NoCredit) or 'HTTP 43' in str(exc):
+        return 'Tavily says its search allowance is used up. Check your plan at app.tavily.com.'
+    if isinstance(exc, Capacity):
+        return 'Tavily is limiting searches right now. Try again later.'
+    return 'Tavily did not answer as expected. Try again later.'
 
 
 def zero_price(model):
@@ -543,6 +561,8 @@ class Run:
         route = j.get('route', [])
         self.route = {r['provider']: r['model'] for r in route}  # in the person's order
         self.search_via = providers.search_source(route)
+        self.refusals = {}  # provider: why it was skipped, in plain words
+        self.no_search = 'The web search found nothing. Check the spelling, or add the official website.'
         self.skipped = set()  # refused for a reason that will not pass during this run
         self.tpm = {p: providers.PROVIDERS[p]['tpm'] for p in self.route}
         self.spent = {p: [] for p in self.route}  # (time, tokens) of calls in the last WINDOW seconds
@@ -652,6 +672,7 @@ class Run:
         except EngineError as exc:
             if getattr(exc, 'lasting', False):
                 self.skipped.add(pid)
+                self.refusals[pid] = providers.refusal(pid, exc)
             row['state'] = 'limited' if isinstance(exc, (Capacity, GlobalCapacity)) else 'failed'
             if not isinstance(exc, Stopped):
                 row['reason'] = str(exc)[:300]
@@ -758,6 +779,9 @@ class Run:
             except Stopped:
                 raise
             except EngineError:
+                # With no provider left to write the report, searching would only use up the search allowance.
+                if self.refusals and not self.available() and not self.models:
+                    raise EngineError(' '.join(self.refusals.values())) from None
                 # A failed plan does not strand a job: the standard searches below still run.
                 qs = []
         subject = scope['company']
@@ -885,7 +909,7 @@ class Run:
         if not self.results or failed:
             if self.search_via is None:
                 raise EngineError(NEEDS_SEARCH)
-            raise EngineError('No public search results. Check the search provider key, allowance and subject.')
+            raise EngineError(self.no_search)
         if not self.searched and not any(x['access'] == 'observed' for x in self.sources.values()):
             raise EngineError('No web search results, and none of the given addresses could be read.')
         for x in self.sources.values():
@@ -958,8 +982,9 @@ class Run:
                     key('TAVILY_API_KEY'),
                     timeout=30,
                 )
-            except EngineError:
+            except EngineError as exc:
                 self.search_block = True
+                self.no_search = search_problem(exc)
                 break
             self.searched = True
             for x in r.get('results', []):
@@ -992,7 +1017,8 @@ class Run:
                 )
             except Stopped:
                 raise
-            except EngineError:
+            except EngineError as exc:
+                self.no_search = providers.refusal(pid, exc)
                 continue
             self.searched = True
             self.searches += out['searches']
