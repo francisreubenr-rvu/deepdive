@@ -1401,7 +1401,7 @@ function gsAnswer(result, name, actions) {
             'strong',
             c === scale
               ? gsBounds([c.low, c.high], c.unit) + ' in revenue, ' + gsWhen(c.period)
-              : c.low + ' labs as customers, stated ' + gsWhen(c.period),
+              : c.low + ' labs reported as customers, stated ' + gsWhen(c.period),
           ),
           E('p', gsInfo(c.reason), 'gs-note'),
           cite(c.source_ids),
@@ -1473,6 +1473,8 @@ function gsAnswer(result, name, actions) {
     bars.append(gsRangeRow(btn, r.share_pct + '% share', 0, each(r), high || 1, words));
   }
   box.append(bars);
+  const land = scenarioTerrain(result);
+  if (land) box.append(land);
   const steps = E('ol', null, 'gs-steps'),
     step = (head, text, ...more) => {
       const li = E('li');

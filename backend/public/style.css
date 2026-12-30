@@ -1224,16 +1224,6 @@ svg {
   fill: none;
   stroke: var(--rule);
 }
-.chart-other {
-  fill: none;
-  stroke: var(--ink-2);
-  stroke-dasharray: 4 3;
-}
-.chart-pick {
-  fill: rgba(43, 92, 148, 0.16);
-  stroke: var(--blue);
-  stroke-width: 2.5;
-}
 .mark-solid,
 .level-4,
 .gs-fill,
@@ -1271,25 +1261,14 @@ svg {
 .intel-track {
   fill: var(--shade);
 }
-.dot-row,
 .sample-count-row,
 .fw-strip-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   align-items: center;
   gap: 8px 12px;
   padding: 6px 0;
 }
-.sample-count-row,
-.fw-strip-row {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-}
-.dot-track {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.dot-cell,
 .swatch,
 .fw-dot {
   display: inline-block;
@@ -1317,7 +1296,6 @@ svg {
   border: 2px dashed var(--ink-2);
   color: var(--ink);
 }
-.dot-value,
 .heat-total strong {
   font: 700 13px/1.45 var(--mono);
 }
@@ -1337,15 +1315,181 @@ svg {
   display: flex;
   gap: 8px;
 }
-.fit-readout {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin: 8px 0;
+
+/* Isometric charts. Each tone is one collage paper in three shades, and each state also differs in height
+   or outline, so a black and white print still reads. */
+.c3 {
+  margin: 20px 0 28px;
 }
-.fit-readout div {
-  display: flex;
-  gap: 8px;
+.c3-plot > svg {
+  display: block;
+  margin: 8px auto;
+}
+.c3-plot > .c3-narrow,
+.c3-stats {
+  display: none;
+}
+.c3 polygon {
+  stroke-linejoin: round;
+}
+.c3-deep,
+.c3-sea,
+.c3-ochre,
+.c3-cap,
+.c3-sand,
+.c3-ground,
+.c3-empty {
+  stroke: var(--ink);
+  stroke-width: 0.6;
+}
+.c3-deep .top {
+  fill: #4c80b4;
+}
+.c3-deep .left {
+  fill: #2f6199;
+}
+.c3-deep .right {
+  fill: #1f4470;
+}
+.c3-sea .top {
+  fill: #a9c6e2;
+}
+.c3-sea .left {
+  fill: #7fa9cf;
+}
+.c3-sea .right {
+  fill: #5d8ab5;
+}
+.c3-ochre .top {
+  fill: #ecc170;
+}
+.c3-ochre .left {
+  fill: #dda23a;
+}
+.c3-ochre .right {
+  fill: #ad7b22;
+}
+.c3-cap {
+  stroke-dasharray: 3 2;
+}
+.c3-cap .top {
+  fill: #e3ecf5;
+}
+.c3-cap .left {
+  fill: #c3d6ea;
+}
+.c3-cap .right {
+  fill: #9fbbd9;
+}
+.c3-sand .top {
+  fill: #f0e6d3;
+}
+.c3-sand .left {
+  fill: #dccba6;
+}
+.c3-sand .right {
+  fill: #c09a72;
+}
+.c3-ground polygon {
+  fill: var(--shade);
+  stroke: var(--sheet);
+  stroke-width: 1;
+}
+.c3-empty polygon {
+  fill: var(--sheet);
+  stroke: var(--ink-2);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.c3-label,
+.c3-strong,
+.c3-onface,
+.c3-big {
+  fill: var(--ink);
+  font: 400 13px var(--sans);
+}
+.c3-strong,
+.c3-onface {
+  font-weight: 600;
+}
+.c3-onface {
+  stroke: var(--sheet);
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.c3-big {
+  fill: #1f4470;
+  font: 700 34px var(--serif);
+}
+.c3-ribbon {
+  fill: none;
+  stroke: #d5e2ef;
+  stroke-linecap: round;
+}
+.c3-leader {
+  stroke: var(--ink-2);
+  stroke-width: 1;
+}
+.c3-pin {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.c3-dot {
+  fill: var(--ink);
+  stroke: var(--sheet);
+  stroke-width: 1.5;
+}
+.c3-contour {
+  stroke: #fffdf8;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+.c3-k-deep {
+  background: #2f6199;
+  border-color: #1f4470;
+}
+.c3-k-sea {
+  background: #7fa9cf;
+  border-color: #1f4470;
+}
+.c3-k-ochre {
+  background: #dda23a;
+  border-color: #7d5200;
+}
+.c3-k-ground {
+  background: var(--shade);
+  border-color: var(--ink-2);
+}
+.c3-k-empty {
+  background: var(--sheet);
+  border: 2px dashed var(--ink-2);
+}
+.c3-values {
+  font-size: 13px;
+}
+@media screen and (max-width: 600px) {
+  .c3-plot > .c3-wide {
+    display: none;
+  }
+  .c3-plot > .c3-narrow {
+    display: block;
+  }
+  .c3-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  .c3-stats p {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+  }
+  .c3-stats strong {
+    color: #1f4470;
+    font: 700 28px/1.1 var(--serif);
+  }
 }
 
 /* Timelines */
@@ -1877,7 +2021,6 @@ div.gs-bar {
     grid-column: 1 / -1;
     justify-self: start;
   }
-  .dot-row,
   .sample-count-row,
   .fw-strip-row,
   .timeline-info {
@@ -2037,6 +2180,24 @@ div.gs-bar {
   }
   thead {
     display: table-header-group;
+  }
+  /* A chart stays on one page with its title; its table of values may run on. */
+  .viz-card.c3 {
+    break-inside: auto;
+  }
+  .report-content > .c3-glance,
+  .c3-glance > .c3 + .c3 {
+    break-before: page;
+  }
+  .c3-whole {
+    break-inside: avoid;
+  }
+  .c3-plot > svg {
+    max-width: 100%;
+    max-height: 215mm;
+  }
+  .gs-print-document .c3-plot > svg {
+    max-height: 105mm;
   }
   .tablewrap,
   .fw-table-wrap,

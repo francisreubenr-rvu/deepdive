@@ -205,7 +205,7 @@ function intelligencePage() {
     controls.replaceChildren();
     const tools = intelRow(),
       next = intelAction('New topic', start),
-      out = intelAction('Print / Save PDF', () => nativePrint());
+      out = exportPDF();
     const json = intelAction('Export JSON', () => {
       const buf = JSON.stringify(p, null, 2);
       if (window.webkit?.messageHandlers?.native) {

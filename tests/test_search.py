@@ -25,7 +25,16 @@ COMPETES = 'Acme competes with Bolt Robotics. Both companies build robots for wa
 class Research:
     """One run with a scripted planner, search provider and web."""
 
-    def __init__(self, again=AGAIN, plan=None, page=lambda url: COMPETES, fail=(), **job):
+    def __init__(
+        self,
+        again=AGAIN,
+        plan=None,
+        page=lambda url: COMPETES,
+        fail=(),
+        refuse=d.Capacity('limit'),
+        planner=None,
+        **job,
+    ):
         self.asked, self.opened, self.groq = [], [], []
         self.seen = {}
         j = {
@@ -45,6 +54,8 @@ class Research:
         def stream(host, path, body, headers, seconds, cancel):
             prompt = body['messages'][1]['content']
             self.groq.append(prompt)
+            if planner:
+                raise planner
             text = again if len(self.groq) > 1 else json.dumps({'queries': plan or PLAN})
             if isinstance(text, Exception):
                 raise text
@@ -54,7 +65,7 @@ class Research:
             q = body['query']
             self.asked.append(q)
             if len(self.asked) in fail:
-                raise d.Capacity('limit')
+                raise refuse
             name = q.lower().replace(' ', '-')
             return {
                 'results': [{'url': f'https://{name}.com/{i}', 'title': q, 'content': 'Lead ' + q} for i in range(5)]
@@ -79,6 +90,31 @@ class Research:
                 self.run.collect(self.run.plan())
             except d.EngineError as exc:
                 self.error = exc
+
+
+class Failures(unittest.TestCase):
+    """A person who has never seen an HTTP status has to know what to do next."""
+
+    def test_each_search_failure_names_its_own_cause(self):
+        for refuse, words in (
+            (providers.BadKey('x'), 'did not accept its key'),
+            (providers.Unreachable('x'), 'internet connection'),
+            (providers.Refused('api.tavily.com returned HTTP 432.'), 'allowance is used up'),
+            (providers.RateLimited('x'), 'limiting searches'),
+            (d.EngineError('x'), 'did not answer'),
+        ):
+            error = str(Research(fail=range(1, 9), refuse=refuse, website='').error)
+            self.assertIn(words, error)
+            self.assertIn('Tavily', error)
+
+    def test_no_search_is_spent_when_no_provider_could_write_the_report(self):
+        r = Research(planner=providers.BadKey('api.groq.com rejected authentication or access.'))
+        self.assertEqual((str(r.error), r.asked), ('Groq rejected this key.', []))
+
+    def test_a_passing_planning_failure_still_searches(self):
+        r = Research(planner=d.EngineError('x'))
+        self.assertIsNone(r.error)
+        self.assertTrue(r.asked)
 
 
 class TwoRounds(unittest.TestCase):

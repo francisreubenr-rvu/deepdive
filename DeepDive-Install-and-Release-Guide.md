@@ -1,9 +1,11 @@
-# DeepDive 1.0
+# DeepDive 4.1
 ## Standalone macOS research workbench
 
 Built as a separate variant of Fieldwork 2.9. The disk image contains the native app, CPython 3.12.16 and OpenCode 2.5.1. No Codex, ChatGPT sign-in, Homebrew, terminal setup, or personal Fieldwork data is required.
 
 **Compatibility:** Apple Silicon (M-series), macOS 13 or later. This build is arm64, not an Intel build. It is Apple Development signed and its signature and disk image were verified. It is not notarized (Gatekeeper assessment rejected it); the recipient should use macOS's normal per-app approval process if offered, not disable Gatekeeper or other system protections. If their managed Mac blocks unnotarized applications, a Developer ID–signed/notarized release is required.
+
+For a teammate, the disk image also holds **Start here.html**: a short setup guide that covers installing and getting free Gemini and Tavily keys.
 
 ## First launch
 1. Open `DeepDive.dmg`, drag DeepDive into Applications, and eject the disk image.
@@ -31,23 +33,28 @@ Built as a separate variant of Fieldwork 2.9. The disk image contains the native
 - **Limits** for each run: 12 AI calls (1 to 20), 8 web searches, 10 free-model attempts when free models are on, 24 pages opened. Planning may write up to 1,600 output tokens, a whole report up to 20,000 and a section up to 3,200. Where a model reasons before answering, plans and sections may use up to 4,000 more, and a whole report between 4,000 and 44,000 more depending on the provider (DeepSeek has the most). If a whole report still runs out of room, it is written in sections instead. These are request limits, not a dollar cap. Set account and daily limits with each provider.
 - **Free OpenCode models** are off unless you turn them on. When on, they are tried first for writing, as before: the bundled CLI runs in an isolated temporary workspace without accounts, plugins, credentials or shell tools, and each model's zero price is checked against the live catalog. **Some of them may keep what you type and use it to improve the model.** OpenCode lists what each one does at https://opencode.ai/docs/zen.
 - **Privacy.** Public-source excerpts and instructions are sent to the providers named in the consent line. Do not include confidential or private information in the brief. User data, report history and Keychain entries are separate from Fieldwork.
-- **Tried live.** On 29 December 2026 DeepSeek alone, with its own web search, wrote full competitor reports, the last in five AI calls. Groq, OpenAI, Anthropic, Gemini, OpenRouter and Tavily follow their documentation and are tested against local stand-ins only.
+- **Tried live.** On 29 December 2026 DeepSeek alone, with its own web search, wrote full competitor reports, the last in five AI calls. On 30 December 2026 Gemini, with Tavily for search, wrote a full competitor report in three AI calls and 12 searches. Groq, OpenAI, Anthropic and OpenRouter follow their documentation and are tested against local stand-ins only.
 
 ## Features and boundaries
+Every company and specialist report opens with 3D charts drawn from its own records, each with a table of values. **Export as PDF** saves the report as a file.
+
 Retains competitor, technical, lead-magnet and market-sizing report templates, source-linked factual dossiers, evidence review, manual public source retrieval, intelligence, versioned playbooks, charts, Guesstimate separation and native report export. Batch inference, previous paid DeepSeek synthesis, and pre-existing personal research examples are intentionally not available in this first standalone variant; they have not been silently routed through another paid provider. Research Director is hidden: it read facts by matching sentence patterns and missed most ordinary sentences. `SHOW_DIRECTOR` in `backend/workbench.py` brings it back, and saved investigations are kept. The underlying research and financial observations still need human verification.
 
 ## Verification receipt
-Disk image built on 29 December 2026 from commit 17a08a1.
+Version 4.1.0. Disk image built on 30 December 2026 from commit 36cfd18.
 
 | Check | Result |
 |---|---|
-| SHA-256 of DeepDive.dmg | `d04b54a1a286cc45d0f21554212dda5c73e8ef06c92a4985333beff7f2a5f20b` |
-| Disk image and app signature | Valid. Signed with an Apple Development certificate; Gatekeeper rejects it because it is not notarized |
+| SHA-256 of DeepDive.dmg | `27fb4756c625e1f174620ba05ab15e04886081e9796d3f1d46b119a4b63fc79d` |
+| Disk image and app signature | Valid. Signed with an Apple Development certificate, not notarized, so macOS asks for approval on first opening |
 | Packaged engine in an empty home folder | Starts with no keys, no earlier reports and only the DeepDive engine |
-| Bundled Python and OpenCode | CPython 3.12.16 and OpenCode 2.5.1 start on arm64 |
-| Settings window | Opens; saving, replacing and removing test keys works in a test build |
-| Link clicks and window test (`--smoke`) | Pass on a signed test build from the same code, with the screen unlocked. Fails while the screen is locked, because clicks do not arrive |
-| Live report | DeepSeek alone, with its own web search. Groq, OpenAI, Anthropic, Gemini, OpenRouter and Tavily have not been tried live |
+| Installed app | Opens; three saved reports show their charts and the export button |
+| PDF writer in the app | Wrote a company report with Guesstimate (38 pages), and technical and market size test reports |
+| First launch | No keys, a made-up key and no internet each show what is wrong and what to do next |
+| Personal data | No keys, reports or home folder paths in the image. The signature carries the Apple ID email of its certificate |
+| Link clicks, Settings and window test (`--smoke`) | Pass on a signed test build from the same code, with the screen unlocked: source links, and saving, replacing and removing test keys |
+| Export as PDF | The button in the installed app opens the save window and wrote a 33-page report with its charts |
+| Live report | Gemini with Tavily, on an earlier build the same day. The charts and the reading of amounts from sentences were checked on a copy of that report, not in a new run |
 
 ## Provider references
 - OpenCode model list and price metadata: https://opencode.ai/docs/console/api/models/

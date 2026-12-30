@@ -104,10 +104,12 @@ const context = vm.createContext({
   },
 });
 const folder = new URL('../backend/public/', import.meta.url);
-const code = ['app.js', 'workspace.js'].map((f) => fs.readFileSync(new URL(f, folder), 'utf8')).join('\n');
+const code = ['app.js', 'workspace.js', 'charts3d.js', 'guesstimate.js']
+  .map((f) => fs.readFileSync(new URL(f, folder), 'utf8'))
+  .join('\n');
 vm.runInContext(
   code +
-    '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress, quote: fwQuote, plain: plainWords, facts: factsTable, setup: renderSetup, brief: fwResearchEdition };',
+    '\nglobalThis.t = { evidencePage, evidenceSelection, progress: fwRunProgress, quote: fwQuote, plain: plainWords, facts: factsTable, setup: renderSetup, brief: fwResearchEdition, city: evidenceCity, money: reportedMoney, overlap: overlapBlocks, steps: sectionSteps, sizing: sizingBlocks, terrain: scenarioTerrain, glance: atAGlance, mount: gsMount };',
   context,
 );
 context.t.pageSerial = vm.runInContext('wsSerial', context);
@@ -280,7 +282,96 @@ const pages = app.DeepDiveGuesstimatePrint.nativeSnapshot(true);
 assert.equal(pages.length, 2);
 for (const p of pages) assert.match(p, /<style>\.kept\{color:red\}/, 'Each page of a saved PDF has the styles');
 
+// Charts draw only what the report holds.
+const under = (node, test) => node.all.filter((x) => x instanceof El && test(x));
+const cls = (x) => x.attrs.class ?? x.className ?? '';
+const wide = (chart) => under(chart, (x) => x.tag === 'svg' && cls(x) === 'c3-wide')[0];
+// A block's height is the drop along the first edge of its left face, which is drawn first.
+const height = (group) => {
+  const points = group.kids[group.kids[0].tag === 'title' ? 1 : 0].attrs.points.split(' ');
+  const y = (i) => Number(points[i].split(',')[1]);
+  return Math.round((y(3) - y(0)) * 10) / 10;
+};
+const money = (...amounts) => ({
+  target: {
+    name: 'Acme',
+    commercial_observations: amounts.map(([low, high]) => ({
+      field: 'funding',
+      unit: 'USD',
+      amount_low: low,
+      amount_high: high,
+    })),
+  },
+  peers: [],
+  evidence: [],
+});
+const bars = (chart) => under(wide(chart), (x) => x.tag === 'g' && 'data-low' in x.attrs);
+const solid = (bar) => height(bar.kids.find((x) => x instanceof El && cls(x) === 'c3-deep'));
+let chart = context.t.money(money([10, 10], [30, 30], [null, null]));
+assert.equal(bars(chart).length, 2, 'A figure without an amount is not a bar');
+assert.ok(Math.abs(solid(bars(chart)[1]) / solid(bars(chart)[0]) - 3) < 0.02, 'Heights follow the amounts');
+assert.doesNotMatch(chart.textContent, /log scale/);
+assert.match(context.t.money(money([1, 1], [1000, 1000])).textContent, /log scale/);
+chart = context.t.money(money([null, 20], [40, null], [10, 20]));
+assert.match(chart.textContent, /up to \$20.*at least \$40.*\$10 to \$20/);
+assert.equal(under(bars(chart)[0], (x) => cls(x) === 'c3-deep').length, 0, 'An upper limit alone is all pale');
+assert.equal(context.t.money(money([null, null])), null);
+assert.equal(context.t.money({ target: { commercial_observations: [] }, peers: [] }), null);
+
+const facts = (state) => ({ revenue: { state }, funding: { state: 'unknown' } });
+assert.equal(context.t.city({ target: { name: 'Acme', facts: facts('unknown') }, peers: [], evidence: [] }), null);
+chart = context.t.city({
+  target: { name: 'Acme', facts: facts('verified') },
+  peers: [{ name: 'Bolt', facts: facts('estimated') }],
+  evidence: [{ id: 'E1' }],
+});
+const blocks = (tone) => under(wide(chart), (x) => x.tag === 'g' && cls(x) === tone);
+assert.equal(blocks('c3-deep').length, 1);
+assert.equal(blocks('c3-ochre').length, 1);
+assert.equal(blocks('c3-empty').length, 14, 'Unknown facts are empty tiles');
+assert.ok(blocks('c3-empty').every((x) => under(x, (p) => p.tag === 'polygon').length === 1));
+assert.ok(height(blocks('c3-deep')[0]) > height(blocks('c3-ochre')[0]));
+
+assert.equal(context.t.overlap({ target: { name: 'Acme' }, peers: [{ name: 'Bolt' }] }), null);
+chart = context.t.overlap({ target: { name: 'Acme' }, peers: [{ name: 'Bolt', fit: { buyer: 2, offering: 1 } }] });
+const scored = under(wide(chart), (x) => 'data-value' in x.attrs);
+assert.deepEqual(
+  scored.map((x) => x.attrs['data-value']),
+  ['2', '1'].map(Number),
+  'A missing score is not a bar',
+);
+assert.ok(Math.abs(height(scored[0]) / height(scored[1]) - 2) < 0.02);
+
+assert.equal(context.t.steps({ sections: [{ title: 'Empty', rows: [] }] }), null);
+chart = context.t.steps({
+  sources: [{ id: 'S1' }],
+  sections: [{ title: 'Claims', rows: Array.from({ length: 30 }, () => ({ state: 'observed', source_ids: ['S1'] })) }],
+});
+assert.equal(under(wide(chart), (x) => 'data-cube' in x.attrs).length, 24);
+assert.match(chart.textContent, /30 rows.*First 24 cubes drawn/);
+
+const size = (low, high) => ({
+  sections: [{ rows: [{ label: 'All labs', level: 'TAM', unit: 'USD/year', low, high }] }],
+});
+assert.equal(context.t.sizing(size(null, null)), null);
+assert.equal(bars(context.t.sizing(size(5, 9))).length, 1);
+assert.equal(context.t.glance([null, null]), null);
+
+const scenario = { unit: 'USD', scope_pool: 960000000, share_pct: 50, buyer_count: 4, months: 12 };
+assert.equal(context.t.terrain({ scenario: { ...scenario, unit: 'planning units' } }), null);
+assert.equal(context.t.terrain({ scenario: { ...scenario, scope_pool: null } }), null);
+assert.match(context.t.terrain({ scenario }).textContent, /arithmetic, not a finding.*\$120M each a year/);
+// Turning Guesstimate off takes the terrain with it.
+context.gsSession = (panel) => panel.append(context.t.terrain({ scenario }));
+const shell = context.t.mount({ autoOpen: true, subject: 'Acme' });
+const terrains = () => under(shell, (x) => String(x.className).includes('c3-terrain')).length;
+assert.equal(terrains(), 1);
+const toggle = under(shell, (x) => x.tag === 'input')[0];
+toggle.checked = false;
+toggle.onchange();
+assert.equal(terrains(), 0);
+
 console.log(
-  'PASS consent names the providers, old runs show, and first run, comparison, brief and saved PDF read right',
+  'PASS consent names the providers, old runs show, and first run, comparison, brief saved PDF and charts read right',
 );
 process.exit(0);

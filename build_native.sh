@@ -138,6 +138,7 @@ if [[ "$MODE" == --check-backend ]]; then
 fi
 if [[ "$MODE" == release || "$MODE" == --distribution ]]; then
   VOL="$TMP/volume"; mkdir "$VOL"; ditto --norsrc "$APP" "$VOL/DeepDive.app"; ln -s /Applications "$VOL/Applications"
+  install -m 644 "$ROOT/native/start-here.html" "$VOL/Start here.html"
   hdiutil create -quiet -volname "DeepDive" -srcfolder "$VOL" -fs HFS+ -format UDZO "$TMP/DeepDive.dmg"
   codesign --force --sign "$SIGN" "$STAMP" "$TMP/DeepDive.dmg"
   codesign --verify --strict "$TMP/DeepDive.dmg"; hdiutil verify -quiet "$TMP/DeepDive.dmg"

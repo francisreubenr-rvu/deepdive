@@ -1,4 +1,4 @@
-import sys, tempfile, subprocess, urllib.request, json
+import re, sys, tempfile, subprocess, urllib.request, json
 from pathlib import Path
 
 res = Path(sys.argv[1])
@@ -30,6 +30,8 @@ with tempfile.TemporaryDirectory(prefix='deepdive-package-test-') as root:
         assert c['default_provider'] == 'deepdive' and not c['providers'][0]['available'], c
         assert json.loads(get('/api/runs')) == []
         assert b'DeepDive' in get('/')
+        for script in re.findall(r'src="(/[\w-]+\.js)"', get('/').decode()):
+            assert get(script), script
         assert json.loads(get('/api/runner/preflight'))['status'] == 'keys_required'
         assert not (backend / 'runs').exists()
         assert b'id="run-panel"' in get('/')

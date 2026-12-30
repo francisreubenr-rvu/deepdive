@@ -290,6 +290,12 @@
         para(c, m.reason);
       }
     }
+    const land = typeof scenarioTerrain === 'function' ? scenarioTerrain(r) : null;
+    if (land) {
+      const page = el('div', '', 'gs-p-sheet');
+      page.append(el('div', 'DeepDive  /  Hypothetical planning scenario', 'gs-p-ident'), land);
+      root.append(page);
+    }
     const p2 = el('div', '', 'gs-p-sheet');
     p2.append(
       el('div', 'DeepDive  /  Hypothetical planning scenario', 'gs-p-ident'),
